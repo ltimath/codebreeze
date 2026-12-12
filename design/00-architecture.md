@@ -42,7 +42,8 @@ Three rules:
 
 | Module | Job | Owns | Must never |
 |---|---|---|---|
-| **Snapshot** | Gives the rest of the tool the files of one commit, read from git without touching the working copy. | Temporary copies of commits | Read the working copy; depend on a host (GitHub or another) |
+| **Run** | The `codebreeze` command, which the agent skill calls. It takes the repository, the commit, any PR numbers, the output folder and the publishing destination. It fetches what the run needs that the clone lacks (the commit, each PR's head, and enough history to find where each PR left `main`, with a bounded depth), then calls the other modules in order and reports what went wrong in plain words. | The order of the steps; fetching | Hold a rule of its own: each step is one call to the module that owns it |
+| **Snapshot** | Gives the rest of the tool the files of one commit, read from git without touching the working copy. | The open commit and its file list | Read the working copy; touch the network; depend on a host (GitHub or another) |
 | **Language parsers** | One per language. Turns one file into its facts: its opening comment, its public names (kind, name, owner, line, signature, first sentence of the doc comment) and its imports. Says how an import becomes a file or package, and which files are tests by default. Built on tree-sitter; Kotlin and TypeScript first. | Each language's rules | Know about modules, tracks or projects; read other files than the one given, except to resolve imports |
 | **Configuration** | Merges the three layers into one configuration, recording for each value which layer it came from. Checks the explicit layer's files and reports mistakes by file and line. | The layer order; the file formats | Run an agent; change the project's files |
 | **Defaults** | Works out the default layer from the code: one track per top-level code folder, one module per folder or package, columns by dependency order (modules nothing depends on to the left, the pure ones to the right), descriptions from a folder's README or its main file's opening comment. | The default rules | Guess beyond what the code shows |
@@ -80,7 +81,7 @@ Any field left out falls back to the implied layer, then the default.
 
 **Dropping into a new project.** Run it with no `codebreeze/` folder: you get the default map. Then run the agent skill: the implied layer fills in from the project's docs. Add `codebreeze/` only to correct or add to what the docs say.
 
-**A PR ready for the owner's review.** The reviewer session runs the skill with the PR number. The skill refreshes the implied layer if the docs changed at the PR's head, runs the engine on `main` and the PR, publishes the output (for now as a claude.ai page), and puts the link in its review. The page opens on the PR's summary.
+**A PR ready for the owner's review.** The reviewer session runs the skill with the PR number. The skill refreshes the implied layer if the docs changed at the PR's head, runs the engine (Run fetches the PR's commits if the clone lacks them) on `main` and the PR, publishes the output (for now as a claude.ai page), and puts the link in its review. The page opens on the PR's summary.
 
 **Moving to a newer commit.** Run again on the new commit. Descriptions come from that commit's `codebreeze/` folder and docs. The checks show any module the newer code added without a description, and any description left behind by a move.
 
@@ -90,7 +91,7 @@ Any field left out falls back to the implied layer, then the default.
 
 ## 5. Build order
 
-1. Snapshot, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
+1. Snapshot, Run, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
 2. Configuration (explicit layer), change set, checks, host adapter: the PR overlay.
 3. Publisher (the claude.ai page), agent skill and implied layer; the reviewer session uses it.
 4. `kiosk_app`'s `codebreeze/` folder, so its map matches today's hand-made one. Done when it does.
@@ -110,5 +111,7 @@ Owner, 12 Dec (in chat, recorded on PR #1):
 - **Engine in Python,** needing git, `gh` and tree-sitter. The page is plain HTML and JavaScript, and its text is in English for now.
 - **Published as a claude.ai page for now,** with the implied layer stored in the same place. The destination sits behind the publisher, so it can be made configurable later.
 - **GitHub is the only code host for now,** behind the host adapter.
+
+- **A Run module** takes the command line and calls the other modules in order, and fetches the commits a run needs; Snapshot never touches the network (owner, 12 Dec, PR #4).
 
 No open questions remain.
