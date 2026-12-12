@@ -24,7 +24,7 @@ Three rules:
 
 - **The engine is deterministic.** The same commit and the same configuration always give the same map. The only judgement is in the implied layer. That layer is produced by an agent, stored, and reused for as long as the docs it came from are unchanged.
 - **The engine knows nothing about any one project.** Everything specific to a project lives in that project's `codebreeze/` folder. The engine's repo is public, so it holds no project's descriptions.
-- **Languages are plug-ins.** Adding a language means adding one parser and nothing else.
+- **Languages are plug-ins.** Adding a language means adding one parser and nothing else. Parsers use tree-sitter, so a new language is a grammar plus a list of what to extract.
 
 ```
  repo @ commit ──► snapshot ──► language parsers ──► files, names, imports
@@ -43,15 +43,16 @@ Three rules:
 | Module | Job | Owns | Must never |
 |---|---|---|---|
 | **Snapshot** | Gives the rest of the tool the files of one commit, read from git without touching the working copy. | Temporary copies of commits | Read the working copy; depend on a host (GitHub or another) |
-| **Language parsers** | One per language. Turns one file into its facts: its opening comment, its public names (kind, name, owner, line, signature, first sentence of the doc comment) and its imports. Says how an import becomes a file or package, and which files are tests by default. Kotlin and TypeScript first. | Each language's rules | Know about modules, tracks or projects; read other files than the one given, except to resolve imports |
+| **Language parsers** | One per language. Turns one file into its facts: its opening comment, its public names (kind, name, owner, line, signature, first sentence of the doc comment) and its imports. Says how an import becomes a file or package, and which files are tests by default. Built on tree-sitter; Kotlin and TypeScript first. | Each language's rules | Know about modules, tracks or projects; read other files than the one given, except to resolve imports |
 | **Configuration** | Merges the three layers into one configuration, recording for each value which layer it came from. Checks the explicit layer's files and reports mistakes by file and line. | The layer order; the file formats | Run an agent; change the project's files |
 | **Defaults** | Works out the default layer from the code: one track per top-level code folder, one module per folder or package, columns by dependency order (modules nothing depends on to the left, the pure ones to the right), descriptions from a folder's README or its main file's opening comment. | The default rules | Guess beyond what the code shows |
 | **Module builder** | Puts every file in a module (by the configured rules, else the default), resolves imports into dependencies between modules, and counts each one. Modules of another track that a track imports are shown on that track as outside modules. | The module graph | Parse files itself |
 | **Change set** | For a PR: compares the PR's head with where it left `main` (the merge base). It lists files added, changed, removed or renamed, and public names new, changed (signature, doc, or a changed line in their body) or removed. It also lists dependencies added or removed. | The diff rules | Compare with today's `main` instead of the merge base; fetch more than the PR's own commits |
 | **Checks** | Facts a reviewer should see: two-way dependencies (and the ones a PR adds), modules with no description, descriptions whose module no longer exists, and descriptions older than their code. | The check list | Block anything; it reports, the reviewer decides |
-| **Site** | Writes the page and its data: the whole map at the commit, and one change set per PR laid over it. One generic page; every word specific to the project comes from the data. | The page | Contain any project's text; call the network from the page |
+| **Site** | Writes the output: a plain static folder holding the page and its data, the whole map at the commit and one change set per PR laid over it, plus the stored implied layer. One generic page; every word specific to the project comes from the data. | The output's structure | Contain any project's text; call the network from the page; know where it will be published |
+| **Publisher** | Puts the output folder where people read it, and reads the stored implied layer back from the last output. The claude.ai page first; other destinations (a static host, a local folder) can be added later and chosen in the configuration. | The destination | Change the output; be needed to build it (the engine runs without publishing) |
 | **Host adapter** | Everything that depends on where the repo is hosted: PR details, links to a line or a commit, a link to a file's diff. GitHub first, through `gh`. | Host URLs and API calls | Be called by the parsers or the builder |
-| **Agent skill** | The part an agent runs: refresh the implied layer when its source docs changed, run the engine, publish the site, and hand back the link. Shipped in the repo so any project's reviewer session can use it. | The prompts for the implied layer; publishing | Write to the project's repo; hide which layer a description came from |
+| **Agent skill** | The part an agent runs: refresh the implied layer when its source docs changed, run the engine, hand the output to the publisher, and hand back the link. Shipped in the repo so any project's reviewer session can use it. | The prompts for the implied layer; publishing | Write to the project's repo; hide which layer a description came from |
 
 ---
 
@@ -65,11 +66,11 @@ Three rules:
 - the order modules are read in;
 - link patterns, such as design doc numbers and spec section names.
 
-The result is stored together with the commit and a fingerprint of each source document. It is reused until one of them changes, so two runs on the same docs give the same map. It is never committed to the project's repo by the tool.
+The result is stored in the output, together with the commit and a fingerprint of each source document, and read back through the publisher on the next run: for now, from the claude.ai page itself. It is reused until one of them changes, so two runs on the same docs give the same map. If it is missing, the next run makes it again. It is never committed to the project's repo by the tool.
 
 **Explicit (stated).** The project's `codebreeze/` folder:
 - `codebreeze/config.yaml`: tracks, how files become modules (ordered folder patterns), test file patterns, link patterns, which docs feed the implied layer, an optional system diagram;
-- `codebreeze/<top-level folder>.md`: one file per top-level code folder, one section per module, headed by the module's path, holding its job, what it owns, what it must never do and its references. Markdown, so it reads as a document and diffs cleanly.
+- any number of Markdown files, laid out as the project likes (one per top-level code folder, per track or per module). The engine reads every `.md` file in the folder and finds each module by the path in its section heading. A section holds the module's job, what it owns, what it must never do and its references. Markdown, so it reads as a document and diffs cleanly.
 
 Any field left out falls back to the implied layer, then the default.
 
@@ -79,7 +80,7 @@ Any field left out falls back to the implied layer, then the default.
 
 **Dropping into a new project.** Run it with no `codebreeze/` folder: you get the default map. Then run the agent skill: the implied layer fills in from the project's docs. Add `codebreeze/` only to correct or add to what the docs say.
 
-**A PR ready for the owner's review.** The reviewer session runs the skill with the PR number. The skill refreshes the implied layer if the docs changed at the PR's head, runs the engine on `main` and the PR, publishes the site, and puts the link in its review. The page opens on the PR's summary.
+**A PR ready for the owner's review.** The reviewer session runs the skill with the PR number. The skill refreshes the implied layer if the docs changed at the PR's head, runs the engine on `main` and the PR, publishes the output (for now as a claude.ai page), and puts the link in its review. The page opens on the PR's summary.
 
 **Moving to a newer commit.** Run again on the new commit. Descriptions come from that commit's `codebreeze/` folder and docs. The checks show any module the newer code added without a description, and any description left behind by a move.
 
@@ -91,25 +92,23 @@ Any field left out falls back to the implied layer, then the default.
 
 1. Snapshot, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
 2. Configuration (explicit layer), change set, checks, host adapter: the PR overlay.
-3. Agent skill and implied layer; the reviewer session uses it.
+3. Publisher (the claude.ai page), agent skill and implied layer; the reviewer session uses it.
 4. `kiosk_app`'s `codebreeze/` folder, so its map matches today's hand-made one. Done when it does.
 
 ---
 
-## 6. Decided, and still open
+## 6. Decisions
 
-Decided by the owner (12 Dec):
+Owner, 12 Dec (in chat, recorded on PR #1):
 
 - **Name:** codebreeze, in a public repo of its own. Nothing specific to any one project goes in it.
 - **Explicit descriptions live in one dedicated, non-code folder** at the project's root (`codebreeze/`), not spread through the code folders. Pinning the map to a commit keeps descriptions and code from different times apart. The checks in section 2 catch the drift left inside one commit: modules without a description, descriptions without a module, and descriptions older than their code.
+- **Any layout inside that folder.** Only the output's structure is fixed.
 - **The reviewer session runs it,** once a PR is ready for the owner's review after the back-and-forth with the reviewer, not on every push.
 - **Layers:** default (from code), implied (from the project's docs, such as `CLAUDE.md`), explicit (stated), as in section 3.
-- **Languages are split by parser,** one per language.
+- **Languages are split by parser,** one per language, built on tree-sitter.
+- **Engine in Python,** needing git, `gh` and tree-sitter. The page is plain HTML and JavaScript, and its text is in English for now.
+- **Published as a claude.ai page for now,** with the implied layer stored in the same place. The destination sits behind the publisher, so it can be made configurable later.
+- **GitHub is the only code host for now,** behind the host adapter.
 
-Open questions:
-
-1. **Where the implied layer is stored between runs.** Proposal: beside the published site, keyed by the commit and the docs' fingerprints, not in the project's repo.
-2. **Description files:** one per top-level code folder, with a section per module (proposed), or one file per module mirroring the code's folders.
-3. **Engine language:** Python, needing only git and `gh` (proposed, as the prototype is). The page stays plain HTML and JavaScript with no libraries.
-4. **Parsing:** pattern matching per language (proposed, as the prototype does; fast and dependency-free), or a parser library such as tree-sitter for exact results at the cost of a dependency.
-5. **Hosts:** GitHub only for now, behind the host adapter.
+No open questions remain.
