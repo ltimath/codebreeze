@@ -1,6 +1,6 @@
 # 01 — Snapshot
 
-Status: approach, for the owner's review · Covers: architecture section 2, "Snapshot" · No code in this document
+Status: built · Covers: architecture section 2, "Snapshot" · Code: `src/codebreeze/snapshot.py`, tests in `tests/test_snapshot.py`
 
 ## What it does
 
@@ -24,7 +24,7 @@ Snapshot doesn't touch money or security, so it fails simply and clearly. Each f
 
 - **Not a git repository:** the folder named isn't one.
 - **Commit not found:** the id, branch or tag isn't in this clone. This is the common one, because agent sessions clone with little history. The message names the commit, and getting it is left to the caller (see question 2).
-- **Git missing:** checked once when a snapshot is opened.
+- **Git missing:** found on the first git command, when a snapshot is opened.
 - **A file that isn't text:** not an error; it is reported as not text and skipped.
 - **The git process dies mid-read:** the snapshot is unusable and says so; the run fails rather than drawing a map with files missing.
 
@@ -49,7 +49,7 @@ Two git commands do all of it, with no copies on disk and nothing to clean up. E
 - **`git archive` into a temporary folder,** as the prototype did: one command, but it writes the whole commit to disk, reads every file and must be cleaned up afterwards.
 - **`git worktree`:** a real checkout of the commit. It's heavier still and leaves state in the repository to undo.
 
-## Open questions
+## Decided
 
-1. **Nothing in the architecture runs the engine.** The module map has no part that takes the command line and calls the modules in order: open snapshots, parse, build, write the output. I'd add a small **Run** module (the `codebreeze` command) to the architecture's module map. Should that be its own small PR to the architecture doc first, or a line in this PR's "Spec changes needed"?
-2. **Who fetches missing commits.** I'd have Run fetch what a run needs (the commit, and for a PR its head and enough history to find where it left `main`), with a bounded depth, before any snapshot opens. Snapshot itself never touches the network.
+- **Run fetches; Snapshot never touches the network** (owner, 12 Dec). Run is added to the architecture in its own PR (#5).
+- **A path that isn't in the snapshot raises KeyError.** That is a mistake in the calling code, not a failure of git, so it isn't one of the failure reasons.
