@@ -8,12 +8,12 @@ Read `design/00-architecture.md`. Build in the order of its section 5.
 
 ## How work is done
 
-- **One module at a time, two PRs each.**
-  - **Design PR** (`[design] <module>`): first `design/<nn>-<module>.md` in plain English, about one page and with no code. It covers what the module does, how it will be built, the failure cases, its assumptions, why it is the simplest design, and open questions. Once the owner agrees the approach, stubs that import and named, skipped tests are added to the same PR.
-  - **Implementation PR** (`[impl] <module>`): only after its design PR is merged. It builds what the design said and nothing more. A surprise is raised in the PR description in plain English before it is built around.
-- **One open PR at a time.** Changes asked for in review go into the open PR as new commits, listed at the top of its description.
+codebreeze is a helper tool, not production software, so the process is light (owner, 12 Dec):
+
+- **One PR per module, design and implementation together** (`[<module>]`). It adds a short `design/<nn>-<module>.md` in plain English: what the module does, how it is built, its failure cases and assumptions, and any questions. It also adds the code and its tests. A question about the shape of the whole tool, or a change to the architecture, goes to the owner first, in a small PR to the architecture doc.
+- **Prefer one open PR at a time;** a small architecture PR alongside is fine. Changes asked for in review go into the open PR as new commits.
 - **Never merge your own PRs, and never push to `main`.** The owner merges.
-- **Feedback given in chat** is recorded on the PR first: one comment titled "Feedback from chat, <date>" summarising each point and the decision. After pushing, reply to it with the commit for each point.
+- **Feedback given in chat** that decides something is recorded on the PR in one short comment, "Feedback from chat, <date>".
 - **Every PR description** ends with **Spec changes needed**: decisions to fold back into the architecture doc, one line each, or "None".
 
 ## Always
