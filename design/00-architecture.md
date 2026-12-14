@@ -49,8 +49,8 @@ Three rules:
 | **Defaults** | Works out the default layer from the code: one track per top-level code folder, one module per folder or package, columns by dependency order (modules nothing depends on to the left, the pure ones to the right), descriptions from a folder's README or its main file's opening comment. | The default rules | Guess beyond what the code shows |
 | **Module builder** | Puts every file in a module (by the configured rules, else the default), resolves imports into dependencies between modules, and counts each one. Modules of another track that a track imports are shown on that track as outside modules. | The module graph | Parse files itself |
 | **Change set** | For a PR: compares the PR's head with where it left `main` (the merge base). It lists files added, changed, removed or renamed, and public names new, changed (signature, doc, or a changed line in their body) or removed. It also lists dependencies added or removed. | The diff rules | Compare with today's `main` instead of the merge base; fetch more than the PR's own commits |
-| **Checks** | Facts a reviewer should see: two-way dependencies (and the ones a PR adds), modules with no description, descriptions whose module no longer exists, and descriptions older than their code. | The check list | Block anything; it reports, the reviewer decides |
-| **Site** | Writes the output: a plain static folder holding the page and its data, the whole map at the commit and one change set per PR laid over it, plus the stored implied layer. One generic page; every word specific to the project comes from the data. | The output's structure | Contain any project's text; call the network from the page; know where it will be published |
+| **Checks** | Code smells and map gaps a reviewer should see (section 5): cycles between modules, the same public name in two places, a project's own rules broken, code the parser couldn't read, modules with no description, descriptions whose module is gone or older than their code. On a PR, each is marked new, fixed or already there. | The list of smells; the project rules' format | Block anything; it reports, the reviewer decides |
+| **Site** | Writes the output: a plain static folder holding the page and its data, the whole map at the commit and one change set per PR laid over it, plus the stored implied layer. On a PR, the page leads the reviewer through what it touches (section 5). One generic page; every word specific to the project comes from the data. | The output's structure | Contain any project's text; call the network from the page; know where it will be published |
 | **Publisher** | Puts the output folder where people read it, and reads the stored implied layer back from the last output. The claude.ai page first; other destinations (a static host, a local folder) can be added later and chosen in the configuration. | The destination | Change the output; be needed to build it (the engine runs without publishing) |
 | **Host adapter** | Everything that depends on where the repo is hosted: PR details, links to a line or a commit, a link to a file's diff. GitHub first, through `gh`. | Host URLs and API calls | Be called by the parsers or the builder |
 | **Agent skill** | The part an agent runs: refresh the implied layer when its source docs changed, run the engine, hand the output to the publisher, and hand back the link. Shipped in the repo so any project's reviewer session can use it. | The prompts for the implied layer; publishing | Write to the project's repo; hide which layer a description came from |
@@ -89,16 +89,46 @@ Any field left out falls back to the implied layer, then the default.
 
 ---
 
-## 5. Build order
+## 5. What the reviewer sees on a PR
+
+Two things make a PR quick to review on the map: the smells it adds stand out, and its changes can be walked through in order. Asked for by the owner (14 Dec).
+
+### Code smells
+
+The checks run on the whole commit. On a PR they run on both sides (where it left `main`, and its head), so each smell is marked **new** (the PR adds it), **fixed** (the PR removes it) or **already there**. The PR's summary lists new smells first. A touched module shows its smells in its panel, and the map marks a module with a new smell.
+
+Found in any project, from the graph and the parsed files:
+- **Cycles:** modules that import each other, directly or through others. Each group of modules caught in a cycle is listed once, with the imports that close it. Two-way dependencies are the shortest case.
+- **The same name twice:** the same public name declared in two modules of one track, such as two `machineExists`, which usually means two helpers doing one job.
+- **Code the parser couldn't read:** a file with syntax errors, whose names may be incomplete.
+- **Map gaps:** a module with no description, a description whose module is gone, and a description older than its code.
+
+Stated by the project, in its explicit layer, and drafted by the implied layer from the project's own rules (for example a `CLAUDE.md` list of anti-patterns):
+- **Forbidden dependencies:** one group of modules must never import another (for example "core never imports app"). Allowed directions can also follow the column order.
+- **Names that must exist once:** a helper, table or rule that the project says has one home.
+
+Anti-patterns that need reading the code (a rule written in two places, a comment that restates the spec) can't be found from the graph. They stay with the reviewer; the map only helps by showing where things live.
+
+### Getting around a PR's changes
+
+- **The PR's summary** is the starting page:
+  - its stats and new smells;
+  - every touched module, each listing its changed files, and each file its new, changed and removed names;
+  - every entry links to its place on the map.
+- **On the map:** touched modules are outlined with their `+/−` lines, and untouched ones fade. New dependencies are drawn in the change colour, removed ones dashed.
+- **Next and previous change:** buttons, and the `j` / `k` keys, step through the PR's changed names in reading order (track, module, file, line). Each step opens the module, opens the file and scrolls to the name, showing where you are ("change 7 of 31").
+- **In a module's panel,** "only this PR's changes" is on by default. Each changed file links to its diff on GitHub, and each name to its line at the PR's head.
+
+## 6. Build order
 
 1. Snapshot, Run, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
-2. Configuration (explicit layer), change set, checks, host adapter: the PR overlay.
+2. Configuration (explicit layer), change set, checks and code smells, host adapter: the PR overlay, with the summary and next / previous change of section 5.
 3. Publisher (the claude.ai page), agent skill and implied layer; the reviewer session uses it.
 4. `kiosk_app`'s `codebreeze/` folder, so its map matches today's hand-made one. Done when it does.
 
 ---
 
-## 6. Decisions
+## 7. Decisions
 
 Owner, 12 Dec (in chat, recorded on PR #1):
 
@@ -111,6 +141,7 @@ Owner, 12 Dec (in chat, recorded on PR #1):
 - **Engine in Python,** needing git, `gh` and tree-sitter. The page is plain HTML and JavaScript, and its text is in English for now.
 - **Published as a claude.ai page for now,** with the implied layer stored in the same place. The destination sits behind the publisher, so it can be made configurable later.
 - **GitHub is the only code host for now,** behind the host adapter.
+- **Code smells and PR navigation** (owner, 14 Dec): cycles and other anti-patterns show as smells, marked new, fixed or already there on a PR, and the page leads the reviewer through a PR's changes (section 5).
 
 - **A Run module** takes the command line and calls the other modules in order, and fetches the commits a run needs; Snapshot never touches the network (owner, 12 Dec, PR #4).
 
