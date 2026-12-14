@@ -6,12 +6,21 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from .defaults import Mirror
 from .parsers import FileFacts, LanguageName, LanguageParser, language_for
 from .snapshot import Snapshot
 
 ModuleOf = Callable[[str], str | None]
 """The module a source file belongs to, by its path; None leaves the file out of the map."""
+
+@dataclass(frozen=True)
+class Mirror:
+    """Where a test file would sit beside the code it tests, and whether that place is precise. Gradle's `src/test`,
+    a `__tests__` folder and a test beside its code mirror their code's folders exactly; a `test` or `tests` folder
+    often doesn't, so what the test imports says more."""
+
+    path: str
+    precise: bool
+
 
 MirrorOf = Callable[[str], Mirror]
 """Where a test file would sit beside the code it tests, and whether that place is precise."""

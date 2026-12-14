@@ -2,8 +2,8 @@
 
 import json
 
-from codebreeze.builder import Dependency, build
-from codebreeze.defaults import Mirror, mirror_of, module_of
+from codebreeze.builder import Dependency, Mirror, build
+from codebreeze.defaults import mirror_of, module_of
 from codebreeze.parsers import LanguageName
 from codebreeze.snapshot import Snapshot
 
