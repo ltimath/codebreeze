@@ -55,6 +55,7 @@ class Snapshot:
         self._reader: subprocess.Popen[bytes] | None = None
         self.commit = commit
         self.files: tuple[FileEntry, ...] = tuple(entry for entry, _ in objects.values())
+        self.paths: frozenset[str] = frozenset(objects)
 
     @classmethod
     def open(cls, repo: Path, ref: str) -> Snapshot:
