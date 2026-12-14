@@ -48,7 +48,7 @@ def parse(path: str, text: str) -> FileFacts:
     stem = posixpath.splitext(posixpath.basename(path))[0]
     ordered = tuple(decls)
     return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), namespace,
-                     root.has_error)
+                     root.has_error, len(text.splitlines()))
 
 
 def _members(node: Node, owner: str) -> list[Decl]:
