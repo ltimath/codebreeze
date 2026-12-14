@@ -60,7 +60,8 @@ def parse(path: str, text: str) -> FileFacts:
                 decls.extend(_decls(declaration, doc_before(node)))
     stem = posixpath.basename(path).split(".")[0]
     ordered = tuple(decls)
-    return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), None, root.has_error)
+    return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), None, root.has_error,
+                     len(text.splitlines()))
 
 
 def _decls(node: Node, doc: str) -> list[Decl]:

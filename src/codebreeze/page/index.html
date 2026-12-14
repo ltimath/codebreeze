@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code map</title>
+<meta name="claude:search" content="A code map drawn by codebreeze: each part of a code base as a graph of modules with their dependencies, and every module's files, classes, types and functions linked to their lines. Pick a module to see what it uses and what uses it, or search every name. It works like a code atlas or architecture explorer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#0b0b0f,#f1f3f2);--mute:light-dark(#5c6066,#a4aaa7);--line:light-dark(#dcdfe0,#2b2f2d);--soft:light-dark(#f4f6f5,#121413);--mint:#b8f5d0;--sel:light-dark(#b8f5d0,#1f4a35);--head:light-dark(#b8f5d0,#0f2a1e);--headink:light-dark(#0b0b0f,#b8f5d0);--warn:light-dark(#8a1c7c,#f0a6e6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px);font-weight:700}
+h2{font-size:clamp(24px,3vw,32px);font-weight:700}
+h3{font-size:19px;font-weight:700;margin:28px 0 10px}
+a{color:inherit}
+code{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--head);color:var(--headink)}
+header p{margin:8px 0 0;max-width:70ch}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:20px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid currentColor;border-radius:999px;text-decoration:none;font-weight:600}
+nav a[aria-current=page]{background:var(--headink);color:var(--head)}
+.search{position:relative;flex:1 1 260px;max-width:440px;margin-left:auto}
+.search input{width:100%;min-height:44px;font:16px Inter,sans-serif;padding:0 14px;border:2px solid currentColor;border-radius:999px;background:transparent;color:inherit}
+.search input::placeholder{color:inherit;opacity:.7}
+input:focus-visible,a:focus-visible,button:focus-visible,summary:focus-visible,g.node:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#hits{position:absolute;right:0;left:0;top:50px;z-index:5;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px #0003;max-height:60vh;overflow:auto;display:none}
+#hits button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 14px;color:inherit;font:inherit;cursor:pointer}
+#hits button:hover,#hits button:focus{background:var(--soft)}
+#hits small{color:var(--mute);display:block}
+.k{display:inline-block;font:600 11.5px/1 Inter,sans-serif;padding:4px 6px;border-radius:5px;background:var(--soft);border:1px solid var(--line);margin-right:6px;vertical-align:1px;white-space:nowrap}
+.k.t{background:var(--sel);border-color:transparent}
+.k.err{background:transparent;color:var(--warn);border-color:var(--warn)}
+.muted{color:var(--mute)}
+.scroll{overflow-x:auto}
+#graphwrap{border-bottom:1px solid var(--line)}
+svg.graph{display:block;width:100%;min-width:760px;height:auto;font-family:Inter,sans-serif}
+.node{cursor:pointer}
+.node rect.box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.node:hover rect.box{stroke:var(--ink)}
+.node.sel rect.box{fill:var(--sel);stroke:var(--ink);stroke-width:2}
+.node.out rect.box{stroke:var(--ink);stroke-width:2}
+.node.in rect.box{stroke:var(--mute);stroke-dasharray:4 3;stroke-width:2}
+.node.dim rect.box{stroke-opacity:.45}.node.dim text{fill:var(--mute)}.node.dim rect.size{opacity:.4}
+.node.ext rect.box{stroke-dasharray:3 3}
+.node text{fill:var(--ink);font-size:13px}
+.node text.n{fill:var(--mute);font-size:11.5px}
+.node rect.size{fill:var(--mint)}
+.edge{fill:none;stroke:var(--ink);stroke-opacity:.07}
+.edge.out{stroke-opacity:.9;stroke-width:1.6}
+.edge.in{stroke:var(--mute);stroke-opacity:.9;stroke-dasharray:5 4;stroke-width:1.4}
+.colh{fill:var(--mute);font-size:12.5px;font-weight:600}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:32px;align-items:start}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+dl{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:6px 14px;margin:18px 0}
+dt{color:var(--mute);font-size:14px}dd{margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;font-size:14px;background:var(--bg)}
+.chip:hover{border-color:var(--ink)}
+.chip b{font-weight:600;color:var(--mute);font-size:12px}
+.lead{font-size:17px;max-width:70ch}
+.from{font-size:13.5px;color:var(--mute);margin-top:-6px}
+details.file{border-top:1px solid var(--line)}
+details.file:last-child{border-bottom:1px solid var(--line)}
+details.file summary{cursor:pointer;padding:12px 0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}
+details.file summary::-webkit-details-marker{display:none}
+details.file summary .fn{font-weight:600}
+details.file summary .fn::before{content:"▸ ";color:var(--mute)}
+details.file[open] summary .fn::before{content:"▾ "}
+details.file summary .h{grid-column:1/-1;color:var(--mute);font-size:14.5px}
+.decls{margin:0 0 14px;padding:0;list-style:none}
+.decls li{padding:7px 0;border-top:1px dashed var(--line);font-size:14.5px}
+.decls li.mem{padding-left:22px}
+.decls li .d{color:var(--mute);display:block;margin-top:2px}
+.decls li.hl{background:var(--sel);outline:6px solid var(--sel)}
+.decls a.nm{font-weight:600}
+.filt{width:100%;min-height:44px;font:16px Inter,sans-serif;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin:6px 0 4px}
+label.cb{font-size:14.5px;display:flex;gap:8px;align-items:center;min-height:44px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:14px;padding:18px;text-decoration:none;display:block}
+a.card:hover{border-color:var(--ink)}
+.card h3{margin-top:0}
+.big{font:700 34px/1 "Space Grotesk",sans-serif}
+.row{display:flex;flex-wrap:wrap;gap:18px;margin:10px 0}
+.row div{min-width:80px}
+.row small{display:block;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:13.5px}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1 id="title">Code map</h1>
+    <p id="sub">Every module, what it uses and what uses it, and its types and functions, linked to their lines.</p>
+    <nav aria-label="Tracks" id="nav">
+      <div class="search"><input id="q" type="search" autocomplete="off" placeholder="Search types, functions, files" aria-label="Search the code"><div id="hits" role="listbox"></div></div>
+    </nav>
+  </div>
+</header>
+<main>
+  <div id="loading" class="band"><div class="wrap">Loading the map…</div></div>
+  <section id="v-home" hidden><div class="band"><div class="wrap">
+    <h2>Tracks</h2>
+    <div class="cards" id="trackcards" style="margin-top:16px"></div>
+  </div></div></section>
+  <section id="v-track" hidden>
+    <div class="band" style="padding-bottom:12px"><div class="wrap">
+      <p class="lead" id="trackintro" style="margin:0"></p>
+      <p class="muted" style="font-size:14.5px;margin:10px 0 0">Pick a module. Solid outlines are what it uses, dashed ones what uses it. Modules that depend on nothing in this track are on the right. The mint bar shows a module's size in lines.</p>
+    </div></div>
+    <div id="graphwrap" class="scroll"><div style="padding:0 max(4vw,16px)"><svg class="graph" id="graph" role="img" aria-label="The modules of this track and their dependencies"></svg></div></div>
+    <div class="band"><div class="wrap" id="detail"></div></div>
+  </section>
+</main>
+<script>
+{
+const DATA_FORMAT = 1;
+const KIND_SHORT = {'class':'class','data class':'data','sealed class':'sealed','sealed interface':'sealed','enum':'enum','interface':'iface','object':'object','type':'type','function':'fn','value':'val','variable':'var'};
+const SOURCE_WORDS = {code:'from the code', docs:"from the project's docs", stated:'stated'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = s => document.querySelector(s);
+const base = p => p.split('/').pop();
+let D, M = {}, T = {}, byKey = {}, out = {}, inc = {}, sel = null, curTrack = null, pendingHL = null, IDX = null, shown = [];
+
+const encPath = p => p.split('/').map(encodeURIComponent).join('/');
+function fileLink(path, line){
+  if(!D.links) return null;
+  const t = line ? D.links.line : D.links.file;
+  return t.replace('{commit}', D.commit.id).replace('{path}', encPath(path)).replace('{line}', line || '');
+}
+function folderLink(path){ return D.links ? D.links.folder.replace('{commit}', D.commit.id).replace('{path}', encPath(path)) : null; }
+const a = (href, inner, cls='') => href ? `<a${cls?` class="${cls}"`:''} href="${esc(href)}">${inner}</a>` : `<span${cls?` class="${cls}"`:''}>${inner}</span>`;
+const fromLine = t => t.text ? `<p class="from">${esc(SOURCE_WORDS[t.source] || t.source)}${t.origin ? ': ' + a(fileLink(t.origin), `<code>${esc(t.origin)}</code>`) : ''}</p>` : '';
+
+function init(data){
+  D = data;
+  for(const t of D.tracks) T[t.id] = t;
+  for(const m of D.modules){ M[m.id] = m; byKey[m.key] = m.id; out[m.id] = {}; inc[m.id] = {}; m.lines = m.files.reduce((s,f)=>s+f.lines,0); m.ndecl = m.files.reduce((s,f)=>s+f.decls.length,0); }
+  for(const [s,t,n] of D.dependencies){ if(M[s] && M[t]){ out[s][t] = n; inc[t][s] = n; } }
+  document.title = `${D.repo.name} code map`;
+  $('#title').textContent = `${D.repo.name} code map`;
+  $('#sub').textContent = `Every module, what it uses and what uses it, and its types and functions, linked to their lines. Commit ${D.commit.id.slice(0,7)}, ${D.commit.date}.`;
+  $('#nav').insertAdjacentHTML('afterbegin', `<a href="#" data-v="">Overview</a>` + D.tracks.map(t=>`<a href="#t-${esc(t.key)}" data-v="${esc(t.id)}">${esc(t.name)}</a>`).join(''));
+  $('#trackcards').innerHTML = D.tracks.map(t=>{
+    const ms = D.modules.filter(m=>m.track===t.id);
+    const files = ms.reduce((s,m)=>s+m.files.length,0), lines = ms.reduce((s,m)=>s+m.lines,0), names = ms.reduce((s,m)=>s+m.ndecl,0);
+    return `<a class="card" href="#t-${esc(t.key)}"><h3>${esc(t.name)}</h3>${t.intro.text?`<p style="margin:0 0 8px">${esc(t.intro.text)}</p>`:''}
+      <div class="row"><div><span class="big">${ms.length}</span><small>modules</small></div><div><span class="big">${files}</span><small>files</small></div><div><span class="big">${(lines/1000).toFixed(1)}k</span><small>lines</small></div><div><span class="big">${names}</span><small>public names</small></div></div></a>`;
+  }).join('');
+  $('#loading').hidden = true;
+  route();
+}
+
+function route(){
+  const h = location.hash.slice(1);
+  sel = null; let track = null;
+  if(h.startsWith('t-')) track = D.tracks.find(t=>t.key===h.slice(2))?.id ?? null;
+  else if(h.startsWith('m-') && byKey[h.slice(2)]){ sel = byKey[h.slice(2)]; track = curTrack !== null && isShownIn(sel, curTrack) ? curTrack : M[sel].track; }
+  $('#v-home').hidden = track !== null; $('#v-track').hidden = track === null;
+  for(const n of document.querySelectorAll('nav a[data-v]')){ if(n.dataset.v === (track ?? '')) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); }
+  curTrack = track;
+  if(track === null) return;
+  const t = T[track];
+  $('#trackintro').innerHTML = esc(t.intro.text || `${t.name}: ${D.modules.filter(m=>m.track===track).length} modules.`) + (t.intro.text ? ` <span class="muted" style="font-size:14px">(${esc(SOURCE_WORDS[t.intro.source])})</span>` : '');
+  drawGraph(); renderDetail();
+  if(sel && !pendingHL) document.getElementById('graphwrap').scrollIntoView({block:'nearest'});
+}
+
+function externals(track){
+  const own = new Set(D.modules.filter(m=>m.track===track).map(m=>m.id)), ext = new Set();
+  for(const id of own) for(const t in out[id]) if(!own.has(t)) ext.add(t);
+  return [...ext].sort((x,y)=>M[x].label.localeCompare(M[y].label));
+}
+function isShownIn(id, track){ return M[id].track === track || externals(track).includes(id); }
+
+function drawGraph(){
+  const svg = $('#graph'), track = curTrack, t = T[track];
+  const own = D.modules.filter(m=>m.track===track), ext = externals(track);
+  const ncolOwn = Math.max(1, ...own.map(m=>m.column+1)), ncol = ncolOwn + (ext.length ? 1 : 0);
+  const W = Math.max(760, svg.parentElement.clientWidth || 1000);
+  const gap = 26, cw = (W - gap*(ncol-1))/ncol, nh = 36, vg = 8, top = 40;
+  const pos = {}; let Hh = 0;
+  for(const m of own){ const x = m.column*(cw+gap), y = top + m.row*(nh+vg); pos[m.id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh); }
+  ext.forEach((id,i)=>{ const x = ncolOwn*(cw+gap), y = top + i*(nh+vg); pos[id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh); });
+  svg.setAttribute('viewBox', `0 0 ${W} ${Hh+16}`);
+  const maxL = Math.max(1, ...own.map(m=>m.lines));
+  const rel = sel ? {out: out[sel], inc: inc[sel]} : null;
+  const draw = (s, d, cls) => {
+    const A = pos[s], B = pos[d]; if(!A || !B) return '';
+    let x1, x2, c1; const y1 = A.y+A.h/2, y2 = B.y+B.h/2;
+    if(B.x > A.x){ x1 = A.x+A.w; x2 = B.x; c1 = x1+(x2-x1)/2; }
+    else if(B.x < A.x){ x1 = A.x; x2 = B.x+B.w; c1 = x1-(x1-x2)/2; }
+    else { x1 = A.x+A.w; x2 = B.x+B.w; c1 = x1+40; }
+    return `<path class="edge ${cls}" d="M${x1} ${y1}C${c1} ${y1} ${c1} ${y2} ${x2} ${y2}"${cls?' marker-end="url(#ga)"':''}/>`;
+  };
+  let edges = '';
+  for(const [s,d] of D.dependencies){
+    if(!pos[s] || !pos[d]) continue;
+    if(!sel) edges += draw(s,d,''); else if(s===sel) edges += draw(s,d,'out'); else if(d===sel) edges += draw(s,d,'in');
+  }
+  const heads = Array.from({length:ncol}, (_,i)=> i < ncolOwn ? (t.columns[i] || '') : 'From other tracks').map((c,i)=>c?`<text class="colh" x="${i*(cw+gap)}" y="22">${esc(c)}</text>`:'').join('');
+  const nodes = Object.keys(pos).map(id=>{
+    const p = pos[id], m = M[id];
+    let cls = 'node' + (m.track !== track ? ' ext' : '');
+    if(sel){ cls += id===sel ? ' sel' : rel.out[id] ? ' out' : rel.inc[id] ? ' in' : ' dim'; }
+    const tail = sel && id!==sel && (rel.out[id] || rel.inc[id]) ? `${rel.out[id] || rel.inc[id]}×` : '';
+    const label = m.track !== track ? `${T[m.track].name}: ${m.label}` : m.label;
+    const room = Math.floor((cw-20-tail.length*7)/7.2);
+    const shown = label.length > room ? label.slice(0, Math.max(1,room-1)) + '…' : label;
+    return `<g class="${cls}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(label)}"><title>${esc(label)}: ${m.files.length} files, ${m.lines} lines</title>
+      <rect class="box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="7"/>
+      <rect class="size" x="${p.x+1}" y="${p.y+p.h-5}" width="${Math.max(3,(p.w-2)*Math.min(1,m.lines/maxL))}" height="4" rx="2"/>
+      <text x="${p.x+10}" y="${p.y+22}">${esc(shown)}</text><text class="n" x="${p.x+p.w-8}" y="${p.y+22}" text-anchor="end">${esc(tail)}</text></g>`;
+  }).join('');
+  svg.innerHTML = `<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${heads}${edges}${nodes}`;
+}
+
+function chips(map){
+  const e = Object.entries(map).sort((x,y)=>y[1]-x[1]);
+  if(!e.length) return '<span class="muted">Nothing</span>';
+  return e.map(([id,n])=>`<a class="chip" href="#m-${esc(M[id].key)}" title="${n} imports">${M[id].track!==M[sel].track?esc(T[M[id].track].name)+': ':''}${esc(M[id].label)} <b>${n}</b></a>`).join('');
+}
+function declRow(f, d){
+  return `<li class="${d.owner?'mem':''}" data-line="${d.line}" data-s="${esc((d.name+' '+(d.owner||'')+' '+d.doc).toLowerCase())}" data-t="${d.type?1:0}"><span class="k${d.type?' t':''}">${esc(KIND_SHORT[d.kind]||d.kind)}</span>${a(fileLink(f.path,d.line), `${d.owner?`<span class="muted">${esc(d.owner)}.</span>`:''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc?`<span class="d">${esc(d.doc)}</span>`:''}</li>`;
+}
+
+function renderDetail(){
+  const el = $('#detail');
+  if(!sel){
+    const ms = D.modules.filter(m=>m.track===curTrack).sort((x,y)=>x.column-y.column || x.row-y.row);
+    el.innerHTML = `<h2>${esc(T[curTrack].name)} modules</h2><div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Module</th><th>Description</th><th class="num">Files</th><th class="num">Lines</th></tr></thead><tbody>${ms.map(m=>`<tr><td><a href="#m-${esc(m.key)}"><b>${esc(m.label)}</b></a></td><td>${esc(m.description.text)}</td><td class="num">${m.files.length}</td><td class="num">${m.lines}</td></tr>`).join('')}</tbody></table></div>`;
+    return;
+  }
+  const m = M[sel], folder = m.id === '.' ? '' : m.id;
+  el.innerHTML = `<div class="cols"><div>
+      <h2>${esc(m.label)}</h2>
+      <p style="margin:8px 0 0">${a(folderLink(folder), `<code>${esc(folder || '(repository root)')}</code>`)}</p>
+      ${m.description.text ? `<p class="lead">${esc(m.description.text)}</p>${fromLine(m.description)}` : '<p class="muted">No description yet.</p>'}
+      <dl><dt>Track</dt><dd><a href="#t-${esc(T[m.track].key)}">${esc(T[m.track].name)}</a></dd>
+        <dt>Size</dt><dd>${m.files.length} files, ${m.lines} lines, ${m.ndecl} public names</dd>
+        <dt>Tests</dt><dd>${m.tests.length ? `<details><summary>${m.tests.length} test file${m.tests.length>1?'s':''}</summary>${m.tests.map(p=>`<div>${a(fileLink(p), `<code>${esc(p)}</code>`)}</div>`).join('')}</details>` : 'None found'}</dd></dl>
+      <h3>Uses</h3><div class="chips">${chips(out[sel])}</div>
+      <h3>Used by</h3><div class="chips">${chips(inc[sel])}</div>
+    </div><div>
+      <h3 style="margin-top:0">Files, types and functions</h3>
+      <input class="filt" id="filt" type="search" placeholder="Filter this module" aria-label="Filter this module's names">
+      <label class="cb"><input type="checkbox" id="typesonly"> Types only</label>
+      <div id="files">${m.files.map((f,i)=>`<details class="file" data-i="${i}"><summary>${a(fileLink(f.path), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.errors?'<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>':''}${f.header?`<span class="h">${esc(f.header)}</span>`:''}</summary><ul class="decls">${f.decls.map(d=>declRow(f,d)).join('')}</ul></details>`).join('')}</div>
+    </div></div>`;
+  for(const fa of el.querySelectorAll('summary a')) fa.addEventListener('click', e=>e.stopPropagation());
+  const filt = $('#filt'), to = $('#typesonly');
+  const apply = () => {
+    const q = filt.value.trim().toLowerCase(), only = to.checked;
+    for(const det of el.querySelectorAll('details.file')){
+      let any = false;
+      for(const li of det.querySelectorAll('li')){ const ok = (!q || li.dataset.s.includes(q)) && (!only || li.dataset.t==='1'); li.hidden = !ok; any ||= ok; }
+      const nameHit = q && base(m.files[det.dataset.i].path).toLowerCase().includes(q);
+      det.hidden = (q || only) && !any && !nameHit;
+      if(q || only) det.open = any;
+    }
+  };
+  filt.addEventListener('input', apply); to.addEventListener('change', apply);
+  if(pendingHL){
+    const {path, line} = pendingHL; pendingHL = null;
+    const det = el.querySelector(`details[data-i="${m.files.findIndex(f=>f.path===path)}"]`);
+    if(det){ det.open = true; const li = line && det.querySelector(`li[data-line="${line}"]`); if(li) li.classList.add('hl'); (li||det).scrollIntoView({block:'center'}); }
+  }
+}
+
+function buildIndex(){
+  IDX = [];
+  for(const m of D.modules) for(const f of m.files){
+    IDX.push({n:base(f.path), l:base(f.path).toLowerCase(), m, f, d:null});
+    for(const d of f.decls) IDX.push({n:d.name, l:d.name.toLowerCase(), m, f, d});
+  }
+}
+const q = $('#q'), hits = $('#hits');
+function search(){
+  const s = q.value.trim().toLowerCase();
+  if(s.length < 2){ hits.style.display = 'none'; return; }
+  if(!IDX) buildIndex();
+  const r = [];
+  for(const e of IDX){ const i = e.l.indexOf(s); if(i < 0) continue; r.push([e.l===s?0:i===0?1:2, !e.d || e.d.type ? 0 : 1, e.l.length, e]); }
+  r.sort((x,y)=>x[0]-y[0] || x[1]-y[1] || x[2]-y[2]);
+  shown = r.slice(0,60).map(x=>x[3]);
+  hits.innerHTML = shown.length ? shown.map((e,i)=>`<button type="button" data-i="${i}"><span class="k${!e.d||e.d.type?' t':''}">${e.d?esc(KIND_SHORT[e.d.kind]||e.d.kind):'file'}</span><b>${e.d&&e.d.owner?esc(e.d.owner)+'.':''}${esc(e.n)}</b><small>${esc(T[e.m.track].name)} · ${esc(e.m.label)} · ${esc(base(e.f.path))}${e.d?':'+e.d.line:''}</small></button>`).join('') + (r.length>60?`<button type="button" disabled><small>${r.length-60} more; type more of the name</small></button>`:'') : '<button type="button" disabled><small>Nothing found</small></button>';
+  hits.style.display = 'block';
+}
+q.addEventListener('input', search);
+q.addEventListener('focus', search);
+q.addEventListener('keydown', e=>{ if(e.key==='Escape') hits.style.display='none'; if(e.key==='ArrowDown'){ const b = hits.querySelector('button'); if(b){ e.preventDefault(); b.focus(); } } });
+hits.addEventListener('keydown', e=>{ if(e.key==='ArrowDown'){ e.preventDefault(); e.target.nextElementSibling?.focus(); } if(e.key==='ArrowUp'){ e.preventDefault(); (e.target.previousElementSibling||q).focus(); } if(e.key==='Escape'){ hits.style.display='none'; q.focus(); } });
+hits.addEventListener('click', e=>{
+  const b = e.target.closest('button[data-i]'); if(!b) return;
+  const h = shown[+b.dataset.i]; hits.style.display = 'none';
+  pendingHL = {path: h.f.path, line: h.d ? h.d.line : null};
+  const target = '#m-' + h.m.key;
+  if(location.hash === target) route(); else location.hash = target;
+});
+document.addEventListener('click', e=>{ if(!e.target.closest('.search')) hits.style.display = 'none'; });
+
+const graph = $('#graph');
+const pick = e => { const n = e.target.closest('.node'); if(!n) return; const id = n.dataset.id; location.hash = id === sel ? '#t-' + T[curTrack].key : '#m-' + M[id].key; };
+graph.addEventListener('click', pick);
+graph.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); pick(e); } });
+const ro = new ResizeObserver(()=>{ if(curTrack !== null) drawGraph(); });
+ro.observe($('#graphwrap'));
+window.addEventListener('hashchange', route);
+
+fetch('data.json').then(r=>{ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(data=>{
+  if(data.format !== DATA_FORMAT) throw new Error(`data format ${data.format}, this page reads ${DATA_FORMAT}`);
+  init(data);
+}).catch(err=>{ $('#loading .wrap').textContent = 'The map could not be loaded (' + err.message + ').'; });
+}
+</script>
+</body>
+</html>

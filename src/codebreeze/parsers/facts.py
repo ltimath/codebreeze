@@ -57,13 +57,15 @@ class Decl:
 @dataclass(frozen=True)
 class FileFacts:
     """One parsed file: its description, its public names in line order, its imports as written, the namespace it
-    declares (a Kotlin package; None where the language has none), and whether the parser met syntax errors."""
+    declares (a Kotlin package; None where the language has none), whether the parser met syntax errors, and its
+    number of lines."""
 
     header: str
     decls: tuple[Decl, ...]
     imports: tuple[str, ...]
     namespace: str | None
     has_errors: bool
+    lines: int
 
 
 def text_of(node: Node) -> str:
