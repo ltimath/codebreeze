@@ -44,13 +44,14 @@ Three rules:
 |---|---|---|---|
 | **Run** | The `codebreeze` command, which the agent skill calls. It takes the repository, the commit, any PR numbers, the output folder and the publishing destination. It fetches what the run needs that the clone lacks (the commit, each PR's head, and enough history to find where each PR left `main`, with a bounded depth), then calls the other modules in order and reports what went wrong in plain words. | The order of the steps; fetching | Hold a rule of its own: each step is one call to the module that owns it |
 | **Snapshot** | Gives the rest of the tool the files of one commit, read from git without touching the working copy. | The open commit and its file list | Read the working copy; touch the network; depend on a host (GitHub or another) |
-| **Language parsers** | One per language. Turns one file into its facts: its opening comment, its public names (kind, name, owner, line, signature, first sentence of the doc comment) and its imports. Says how an import becomes a file or package, and which files are tests by default. Built on tree-sitter; Kotlin and TypeScript first. | Each language's rules | Know about modules, tracks or projects; read other files than the one given, except to resolve imports |
+| **Language parsers** | One per language. Turns one file into its facts: its opening comment, its public names (kind, name, owner, line, signature, first sentence of the doc comment), its imports, and every place it uses a name (the line, and the declaration the use sits in). Says how an import becomes a file or package, how a used name becomes the declaration it names, and which files are tests by default. Built on tree-sitter; Kotlin and TypeScript first. | Each language's rules | Know about modules, tracks or projects; read other files than the one given, except to resolve imports |
 | **Configuration** | Merges the three layers into one configuration, recording for each value which layer it came from. Checks the explicit layer's files and reports mistakes by file and line. | The layer order; the file formats | Run an agent; change the project's files |
 | **Defaults** | Works out the default layer from the code: one track per top-level code folder, one module per folder or package, columns by dependency order (modules nothing depends on to the left, the pure ones to the right), descriptions from a folder's README or its main file's opening comment. | The default rules | Guess beyond what the code shows |
 | **Module builder** | Puts every file in a module (by the configured rules, else the default), resolves imports into dependencies between modules, and counts each one. Modules of another track that a track imports are shown on that track as outside modules. | The module graph | Parse files itself |
+| **Links** | Resolves every use of a name into a link between two declarations: which name uses which, from which file and line (section 5, "Where and how a name links"). Module dependencies are these links counted by module. | The name graph | Guess: a use it can't resolve is left out and counted, never pointed at a likely target |
 | **Change set** | For a PR: compares the PR's head with where it left `main` (the merge base). It lists files added, changed, removed or renamed, and public names new, changed (signature, doc, or a changed line in their body) or removed. It also lists dependencies added or removed. | The diff rules | Compare with today's `main` instead of the merge base; fetch more than the PR's own commits |
-| **Checks** | Code smells and map gaps a reviewer should see (section 5): cycles between modules, the same public name in two places, a project's own rules broken, code the parser couldn't read, modules with no description, descriptions whose module is gone or older than their code. On a PR, each is marked new, fixed or already there. | The list of smells; the project rules' format | Block anything; it reports, the reviewer decides |
-| **Site** | Writes the output: a plain static folder holding the page and its data, the whole map at the commit and one change set per PR laid over it, plus the stored implied layer. On a PR, the page leads the reviewer through what it touches (section 5). One generic page; every word specific to the project comes from the data. | The output's structure | Contain any project's text; call the network from the page; know where it will be published |
+| **Checks** | Code smells and map gaps a reviewer should see (section 6): cycles between modules, the same public name in two places, a project's own rules broken, code the parser couldn't read, modules with no description, descriptions whose module is gone or older than their code. On a PR, each is marked new, fixed or already there. | The list of smells; the project rules' format | Block anything; it reports, the reviewer decides |
+| **Site** | Writes the output: a plain static folder holding the page and its data, the whole map at the commit and one change set per PR laid over it, plus the stored implied layer. On a PR, the page leads the reviewer through what it touches (section 6). One generic page; every word specific to the project comes from the data. | The output's structure | Contain any project's text; call the network from the page; know where it will be published |
 | **Publisher** | Puts the output folder where people read it, and reads the stored implied layer back from the last output. The claude.ai page first; other destinations (a static host, a local folder) can be added later and chosen in the configuration. | The destination | Change the output; be needed to build it (the engine runs without publishing) |
 | **Host adapter** | Everything that depends on where the repo is hosted: PR details, links to a line or a commit, a link to a file's diff. GitHub first, through `gh`. | Host URLs and API calls | Be called by the parsers or the builder |
 | **Agent skill** | The part an agent runs: refresh the implied layer when its source docs changed, run the engine, hand the output to the publisher, and hand back the link. Shipped in the repo so any project's reviewer session can use it. | The prompts for the implied layer; publishing | Write to the project's repo; hide which layer a description came from |
@@ -89,7 +90,29 @@ Any field left out falls back to the implied layer, then the default.
 
 ---
 
-## 5. What the reviewer sees on a PR
+## 5. Where and how a name links
+
+codebreeze is for understanding code top-down and out of order: from the overview to a track, a module, a file and a name, and from any name sideways to what it touches. To review a function, a reviewer needs to know where it is used and what it uses, wherever that is. Asked for by the owner (15 Dec).
+
+- **Links between names:**
+  - every use of a public name is linked to its declaration: which declaration uses it (the function, class or value the use sits in), from which file and line;
+  - the map holds both directions for every name: **used by** (who depends on it) and **uses** (what it depends on).
+- **What is found, by name:**
+  - names brought in by an import (`import a.b.Wallet`, `import { orderPage } from "./queries.ts"`, aliases included);
+  - names declared in the same file;
+  - names of the same namespace used without an import (a Kotlin package);
+  - members reached through a type's name (`Wallet.empty()`, `Mark.NEW`).
+- **What is not:** a member reached through a value (`wallet.credit()`) needs the value's type, which a parser doesn't know. Such a use is linked to the type when the type is imported or declared in the file, and the page says links are found by name. Uses that resolve to nothing in the project (libraries) are left out.
+- **On the page:**
+  - every name shows "used by N · uses M", opening to the list (module, file, line, the declaration it sits in), each a link to its place on the map and on GitHub, so a reviewer can walk the code along its links;
+  - a module's "uses" and "used by" open to the names behind each count.
+- **On a PR, the reach of a change:**
+  - every changed or removed name lists who uses it;
+  - uses in files the PR didn't touch are flagged ("check these");
+  - a removed name that is still used elsewhere is flagged as a likely break;
+  - the PR's summary counts the names outside the PR that use what it changed.
+
+## 6. What the reviewer sees on a PR
 
 Two things make a PR quick to review on the map: the smells it adds stand out, and its changes can be walked through in order. Asked for by the owner (14 Dec).
 
@@ -119,16 +142,16 @@ Anti-patterns that need reading the code (a rule written in two places, a commen
 - **Next and previous change:** buttons, and the `j` / `k` keys, step through the PR's changed names in reading order (track, module, file, line). Each step opens the module, opens the file and scrolls to the name, showing where you are ("change 7 of 31").
 - **In a module's panel,** "only this PR's changes" is on by default. Each changed file links to its diff on GitHub, and each name to its line at the PR's head.
 
-## 6. Build order
+## 7. Build order
 
 1. Snapshot, Run, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
-2. Configuration (explicit layer), change set, checks and code smells, host adapter: the PR overlay, with the summary and next / previous change of section 5.
+2. Change set, host adapter and the PR overlay, with the summary and next / previous change of section 6 (done); then links between names and the reach of a change (section 5); then code smells; then configuration (the explicit layer).
 3. Publisher (the claude.ai page), agent skill and implied layer; the reviewer session uses it.
 4. `kiosk_app`'s `codebreeze/` folder, so its map matches today's hand-made one. Done when it does.
 
 ---
 
-## 7. Decisions
+## 8. Decisions
 
 Owner, 12 Dec (in chat, recorded on PR #1):
 
@@ -141,7 +164,8 @@ Owner, 12 Dec (in chat, recorded on PR #1):
 - **Engine in Python,** needing git, `gh` and tree-sitter. The page is plain HTML and JavaScript, and its text is in English for now.
 - **Published as a claude.ai page for now,** with the implied layer stored in the same place. The destination sits behind the publisher, so it can be made configurable later.
 - **GitHub is the only code host for now,** behind the host adapter.
-- **Code smells and PR navigation** (owner, 14 Dec): cycles and other anti-patterns show as smells, marked new, fixed or already there on a PR, and the page leads the reviewer through a PR's changes (section 5).
+- **Code smells and PR navigation** (owner, 14 Dec): cycles and other anti-patterns show as smells, marked new, fixed or already there on a PR, and the page leads the reviewer through a PR's changes (section 6).
+- **Links between names come first** (owner, 15 Dec): the tool is for top-down, non-linear understanding and review, and reviewing any code needs where and how it links (section 5). Built before code smells.
 
 - **A Run module** takes the command line and calls the other modules in order, and fetches the commits a run needs; Snapshot never touches the network (owner, 12 Dec, PR #4).
 
