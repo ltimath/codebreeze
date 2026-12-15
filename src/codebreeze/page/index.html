@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Code map</title>
-<meta name="claude:search" content="A code map drawn by codebreeze: each part of a code base as a graph of modules with their dependencies, and every module's files, classes, types and functions linked to their lines. Pick a module to see what it uses and what uses it, or search every name. It works like a code atlas or architecture explorer.">
+<meta name="claude:search" content="A code map drawn by codebreeze: each part of a code base as a graph of modules with their dependencies, and every module's files, classes, types and functions linked to their lines. Pick a module, search every name, or pick a pull request to see what it changes and step through each change. It works like a code atlas or a review map.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
@@ -94,6 +94,40 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--mute);font-weight:600;font-size:13.5px}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
+
+:root{--chg:light-dark(#d9480f,#ff8f5a)}
+.plus{color:light-dark(#1a7f37,#6fdd8b);font-variant-numeric:tabular-nums}.minus{color:light-dark(#b42318,#ff8a80);font-variant-numeric:tabular-nums}
+.k.chg{background:var(--chg);border-color:var(--chg);color:var(--bg)}.k.chg.o{background:transparent;color:var(--chg)}
+.node.chg rect.box{stroke:var(--chg);stroke-width:2.5}.node.chg text.n{fill:var(--chg);font-weight:600}
+.edge.add{stroke:var(--chg);stroke-opacity:.95;stroke-width:2}.edge.gone{stroke:var(--chg);stroke-opacity:.8;stroke-dasharray:2 4;stroke-width:2}
+.decls li.ch-removed a.nm{text-decoration:line-through}
+.decls li.ch-new,.decls li.ch-changed{box-shadow:inset 3px 0 0 var(--chg);padding-left:10px}
+.decls li.mem.ch-new,.decls li.mem.ch-changed{padding-left:28px}
+details.fchg summary .fn{color:var(--chg)}
+.chip.chg{border-color:var(--chg);color:var(--chg)}
+a.prcard{margin-bottom:12px}
+ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.pick select{min-height:44px;font:600 15px Inter,sans-serif;padding:0 12px;border:2px solid currentColor;border-radius:999px;background:transparent;color:inherit;max-width:320px}
+.pick option{color:#0b0b0f;background:#fff}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+body.prmode{--head:var(--chg);--headink:#fff}
+tr.trchg td:first-child{box-shadow:inset 3px 0 0 var(--chg)}
+.prline{margin:10px 0 0;font-weight:500}
+#stepbar{position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:2px solid var(--chg);padding:8px max(4vw,16px)}
+#stepbar .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+#prlink{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60ch}
+.steps{display:flex;gap:10px;align-items:center}
+.steps button,button.go{min-height:44px;padding:0 16px;border:2px solid var(--chg);border-radius:999px;background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+button.go{background:var(--chg);color:#fff}
+.steps button:disabled{opacity:.4;cursor:default}
+#stepat{font-variant-numeric:tabular-nums;min-width:9em;text-align:center}
+svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:Inter,sans-serif}
+.tbox rect{fill:var(--sel);stroke:var(--ink);stroke-width:1.5}
+.tbox:hover rect{stroke-width:3}
+.tname{font:700 20px "Space Grotesk",Inter,sans-serif;fill:var(--ink)}
+.tfig{font-size:13px;fill:var(--ink)}
+.tarrow{fill:none;stroke:var(--ink);stroke-width:1.6}
+.tlabel{font-size:12.5px;fill:var(--mute)}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -105,20 +139,29 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
     <h1 id="title">Code map</h1>
     <p id="sub">Every module, what it uses and what uses it, and its types and functions, linked to their lines.</p>
     <nav aria-label="Tracks" id="nav">
+      <label class="pick" id="pickwrap" hidden><span class="vh">Show a PR</span><select id="prpick" aria-label="Show a PR's changes"></select></label>
       <div class="search"><input id="q" type="search" autocomplete="off" placeholder="Search types, functions, files" aria-label="Search the code"><div id="hits" role="listbox"></div></div>
     </nav>
   </div>
 </header>
+<div id="stepbar" hidden><div class="wrap">
+  <a id="prlink" href="#"></a>
+  <span class="steps"><button type="button" id="prev" aria-label="Previous change (k)">◀ Previous</button><span id="stepat" aria-live="polite"></span><button type="button" id="next" aria-label="Next change (j)">Next ▶</button></span>
+</div></div>
 <main>
   <div id="loading" class="band"><div class="wrap">Loading the map…</div></div>
   <section id="v-home" hidden><div class="band"><div class="wrap">
+    <figure style="margin:0 0 28px"><div class="scroll"><svg class="overview" id="overview" role="img" aria-label="The tracks and the imports between them"></svg></div>
+      <figcaption class="muted" style="font-size:14.5px;margin-top:8px">Each box is a track; open one to see its modules. Arrows are imports from one track's code into another's, with their count. Parts that talk over a network (HTTP, MQTT) don't import each other, so no arrow joins them.</figcaption></figure>
     <h2>Tracks</h2>
     <div class="cards" id="trackcards" style="margin-top:16px"></div>
+    <div id="prlist"></div>
   </div></div></section>
+  <section id="v-pr" hidden><div class="band"><div class="wrap" id="prsum"></div></div></section>
   <section id="v-track" hidden>
     <div class="band" style="padding-bottom:12px"><div class="wrap">
       <p class="lead" id="trackintro" style="margin:0"></p>
-      <p class="muted" style="font-size:14.5px;margin:10px 0 0">Pick a module. Solid outlines are what it uses, dashed ones what uses it. Modules that depend on nothing in this track are on the right. The mint bar shows a module's size in lines.</p>
+      <p class="muted" id="hint" style="font-size:14.5px;margin:10px 0 0"></p>
     </div></div>
     <div id="graphwrap" class="scroll"><div style="padding:0 max(4vw,16px)"><svg class="graph" id="graph" role="img" aria-label="The modules of this track and their dependencies"></svg></div></div>
     <div class="band"><div class="wrap" id="detail"></div></div>
@@ -129,200 +172,430 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 const DATA_FORMAT = 1;
 const KIND_SHORT = {'class':'class','data class':'data','sealed class':'sealed','sealed interface':'sealed','enum':'enum','interface':'iface','object':'object','type':'type','function':'fn','value':'val','variable':'var'};
 const SOURCE_WORDS = {code:'from the code', docs:"from the project's docs", stated:'stated'};
+const STATUS_WORDS = {added:'new file', changed:'changed', removed:'removed', renamed:'renamed'};
+const HINT_MAIN = 'Pick a module. Solid outlines are what it uses, dashed ones what uses it. Modules that depend on nothing in this track are on the right. The mint bar shows a module\'s size in lines.';
+const HINT_PR = 'Modules this PR touches have an orange outline and their +/− lines; the others fade. New dependencies are drawn in orange, removed ones dashed. Step through every change with Next and Previous, or the j and k keys.';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = s => document.querySelector(s);
 const base = p => p.split('/').pop();
-let D, M = {}, T = {}, byKey = {}, out = {}, inc = {}, sel = null, curTrack = null, pendingHL = null, IDX = null, shown = [];
-
 const encPath = p => p.split('/').map(encodeURIComponent).join('/');
-function fileLink(path, line){
+let D, V, PRS = {}, prN = null, sel = null, curTrack = null, pendingHL = null, IDX = null, IDXFOR, shown = [], stepAt = -1;
+
+// ---- the view: main, or main with one PR laid over it ----
+function buildView(pr){
+  const M = {};
+  for(const m of D.modules) M[m.id] = {...m, files: m.files.map(f => ({...f}))};
+  const tracks = [...D.tracks, ...(pr ? pr.new_tracks : [])];
+  let edges = D.dependencies.map(([s,t,n]) => ({s, t, n}));
+  if(pr){
+    for(const m of pr.new_modules) M[m.id] = {...m, tests: [], files: [], isNew: true};
+    for(const f of pr.files){
+      for(const id in M) M[id].files = M[id].files.filter(x => x.path !== f.path && x.path !== f.old_path);
+      M[f.module].files.push({...f, commit: f.status === 'removed' ? pr.base.id : pr.head.id});
+    }
+    for(const id of pr.modules_removed) if(M[id]) M[id].gone = true;
+    const gone = new Set(pr.dependencies.filter(d => d[3] === 'removed').map(d => d[0] + '\n' + d[1]));
+    edges = edges.map(e => gone.has(e.s + '\n' + e.t) ? {...e, gone: true} : e);
+    for(const [s,t,n,mark] of pr.dependencies) if(mark === 'new') edges.push({s, t, n, added: true});
+  }
+  const T = {}; for(const t of tracks) T[t.id] = t;
+  const out = {}, inc = {};
+  for(const id in M){
+    const m = M[id];
+    out[id] = {}; inc[id] = {};
+    m.files.sort((x,y) => (y.status ? 1 : 0) - (x.status ? 1 : 0) || x.path.localeCompare(y.path));
+    m.lines = m.files.reduce((s,f) => s + (f.status === 'removed' ? 0 : f.lines), 0);
+    m.ndecl = m.files.reduce((s,f) => s + f.decls.filter(d => d.mark !== 'removed').length, 0);
+    m.add = 0; m.del = 0; m.cnt = {new:0, changed:0, removed:0};
+    for(const f of m.files) if(f.status){ m.add += f.added; m.del += f.removed; for(const d of f.decls) if(d.mark) m.cnt[d.mark]++; }
+    m.touched = m.files.some(f => f.status);
+  }
+  for(const e of edges) if(M[e.s] && M[e.t] && !e.gone){ out[e.s][e.t] = e.n; inc[e.t][e.s] = e.n; }
+  // Every change in reading order: track, module (column, row), file, then each marked name, or the file itself.
+  const steps = [];
+  if(pr) for(const t of tracks){
+    const ms = Object.values(M).filter(m => m.track === t.id && m.touched).sort((x,y) => x.column - y.column || x.row - y.row);
+    for(const m of ms) for(const f of m.files.filter(f => f.status)){
+      const marked = f.decls.filter(d => d.mark);
+      if(marked.length) for(const d of marked) steps.push({module: m.id, path: f.path, line: d.line, mark: d.mark, name: d.name});
+      else steps.push({module: m.id, path: f.path, line: null, mark: f.status, name: base(f.path)});
+    }
+  }
+  return {M, T, tracks, edges, out, inc, steps, pr};
+}
+
+const H = x => '#' + (prN ? `p${prN}` + (x ? '-' : '') : '') + (x || '');
+const modHash = id => H('m-' + V.M[id].key);
+const trackHash = id => H('t-' + V.T[id].key);
+function fileLink(path, line, commit){
   if(!D.links) return null;
   const t = line ? D.links.line : D.links.file;
-  return t.replace('{commit}', D.commit.id).replace('{path}', encPath(path)).replace('{line}', line || '');
+  return t.replace('{commit}', commit || D.commit.id).replace('{path}', encPath(path)).replace('{line}', line || '');
 }
-function folderLink(path){ return D.links ? D.links.folder.replace('{commit}', D.commit.id).replace('{path}', encPath(path)) : null; }
-const a = (href, inner, cls='') => href ? `<a${cls?` class="${cls}"`:''} href="${esc(href)}">${inner}</a>` : `<span${cls?` class="${cls}"`:''}>${inner}</span>`;
+function folderLink(path){ return D.links ? D.links.folder.replace('{commit}', V.pr ? V.pr.head.id : D.commit.id).replace('{path}', encPath(path)) : null; }
+const a = (href, inner, cls='') => href ? `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}">${inner}</a>` : `<span${cls ? ` class="${cls}"` : ''}>${inner}</span>`;
 const fromLine = t => t.text ? `<p class="from">${esc(SOURCE_WORDS[t.source] || t.source)}${t.origin ? ': ' + a(fileLink(t.origin), `<code>${esc(t.origin)}</code>`) : ''}</p>` : '';
+const delta = (add, del) => `<span class="plus">+${add}</span> <span class="minus">−${del}</span>`;
+const counts = c => ['new','changed','removed'].filter(k => c[k]).map(k => `${c[k]} ${k}`).join(', ') || 'no public names changed';
+const outsideNames = n => `${n} changed line${n > 1 ? 's' : ''} outside its public names`;
+const markBadge = m => m ? `<span class="k chg${m === 'changed' ? ' o' : ''}">${esc(m)}</span>` : '';
+async function diffAnchor(path){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
+  return 'diff-' + [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,'0')).join('');
+}
 
 function init(data){
   D = data;
-  for(const t of D.tracks) T[t.id] = t;
-  for(const m of D.modules){ M[m.id] = m; byKey[m.key] = m.id; out[m.id] = {}; inc[m.id] = {}; m.lines = m.files.reduce((s,f)=>s+f.lines,0); m.ndecl = m.files.reduce((s,f)=>s+f.decls.length,0); }
-  for(const [s,t,n] of D.dependencies){ if(M[s] && M[t]){ out[s][t] = n; inc[t][s] = n; } }
+  V = buildView(null);
   document.title = `${D.repo.name} code map`;
   $('#title').textContent = `${D.repo.name} code map`;
   $('#sub').textContent = `Every module, what it uses and what uses it, and its types and functions, linked to their lines. Commit ${D.commit.id.slice(0,7)}, ${D.commit.date}.`;
-  $('#nav').insertAdjacentHTML('afterbegin', `<a href="#" data-v="">Overview</a>` + D.tracks.map(t=>`<a href="#t-${esc(t.key)}" data-v="${esc(t.id)}">${esc(t.name)}</a>`).join(''));
-  $('#trackcards').innerHTML = D.tracks.map(t=>{
-    const ms = D.modules.filter(m=>m.track===t.id);
-    const files = ms.reduce((s,m)=>s+m.files.length,0), lines = ms.reduce((s,m)=>s+m.lines,0), names = ms.reduce((s,m)=>s+m.ndecl,0);
-    return `<a class="card" href="#t-${esc(t.key)}"><h3>${esc(t.name)}</h3>${t.intro.text?`<p style="margin:0 0 8px">${esc(t.intro.text)}</p>`:''}
+  $('#nav').insertAdjacentHTML('afterbegin', `<a href="#" data-v="">Overview</a>` + D.tracks.map(t => `<a href="#t-${esc(t.key)}" data-v="${esc(t.id)}">${esc(t.name)}</a>`).join(''));
+  if(D.prs.length){
+    $('#pickwrap').hidden = false;
+    $('#prpick').innerHTML = `<option value="">No PR</option>` + D.prs.map(p => `<option value="${p.number}">#${p.number} ${esc(p.title.length > 60 ? p.title.slice(0,59) + '…' : p.title)}</option>`).join('');
+    $('#prlist').innerHTML = `<h3>Pull requests</h3>` + D.prs.map(p => `<a class="card prcard" href="#p${p.number}"><b>#${p.number}</b> ${esc(p.title)} <span class="muted">· ${esc(p.state)}</span></a>`).join('');
+  }
+  $('#trackcards').innerHTML = D.tracks.map(t => {
+    const ms = D.modules.filter(m => m.track === t.id);
+    const files = ms.reduce((s,m) => s + m.files.length, 0), lines = ms.reduce((s,m) => s + V.M[m.id].lines, 0), names = ms.reduce((s,m) => s + V.M[m.id].ndecl, 0);
+    return `<a class="card" href="#t-${esc(t.key)}"><h3>${esc(t.name)}</h3>${t.intro.text ? `<p style="margin:0 0 8px">${esc(t.intro.text)}</p>` : ''}
       <div class="row"><div><span class="big">${ms.length}</span><small>modules</small></div><div><span class="big">${files}</span><small>files</small></div><div><span class="big">${(lines/1000).toFixed(1)}k</span><small>lines</small></div><div><span class="big">${names}</span><small>public names</small></div></div></a>`;
   }).join('');
   $('#loading').hidden = true;
   route();
 }
 
-function route(){
-  const h = location.hash.slice(1);
+// ---- the overview: tracks and the imports between them ----
+function drawOverview(){
+  const svg = $('#overview'), main = buildView(null);
+  const between = {}, outs = {};
+  for(const e of main.edges){
+    const a = main.M[e.s].track, b = main.M[e.t].track;
+    if(a === b) continue;
+    between[a + '\n' + b] = (between[a + '\n' + b] || 0) + e.n;
+    (outs[a] ||= new Set()).add(b);
+  }
+  // Like the module columns: tracks that import nothing from other tracks go right, the ones importing them left.
+  const height = {}, visiting = new Set();
+  const heightOf = id => {
+    if(id in height) return height[id];
+    if(visiting.has(id)) return 0;
+    visiting.add(id);
+    let h = 0; for(const b of outs[id] || []) h = Math.max(h, 1 + heightOf(b));
+    visiting.delete(id);
+    return height[id] = h;
+  };
+  const top = Math.max(0, ...D.tracks.map(t => heightOf(t.id)));
+  const W = Math.max(640, svg.parentElement.clientWidth || 900);
+  const ncol = top + 1, gap = 90, bw = Math.min(320, (W - gap*(ncol-1)) / ncol), bh = 104, vg = 22;
+  const rows = {}, pos = {}; let Hh = 0;
+  for(const t of D.tracks){
+    const c = top - heightOf(t.id), r = rows[c] = (rows[c] ?? -1) + 1;
+    const x = c*(bw+gap) + (ncol === 1 ? (W - bw)/2 : 0), y = r*(bh+vg) + 4;
+    pos[t.id] = {x, y}; Hh = Math.max(Hh, y + bh + 4);
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`);
+  const arrows = Object.entries(between).map(([k,n]) => {
+    const [a,b] = k.split('\n'), A = pos[a], B = pos[b];
+    const back = B.x <= A.x, x1 = back ? A.x : A.x + bw, x2 = back ? B.x + bw : B.x, y1 = A.y + bh/2, y2 = B.y + bh/2;
+    const c = (x1 + x2)/2, label = `${n} import${n > 1 ? 's' : ''}`;
+    return `<path class="tarrow" d="M${x1} ${y1}C${c} ${y1} ${c} ${y2} ${x2} ${y2}" marker-end="url(#ta)"/><text class="tlabel" x="${c + 8}" y="${(y1+y2)/2}">${esc(label)}</text>`;
+  }).join('');
+  const boxes = D.tracks.map(t => {
+    const p = pos[t.id], ms = Object.values(main.M).filter(m => m.track === t.id);
+    const files = ms.reduce((s,m) => s + m.files.length, 0), lines = ms.reduce((s,m) => s + m.lines, 0);
+    const room = Math.floor((bw - 32)/7);
+    const intro = t.intro.text.length > room ? t.intro.text.slice(0, room - 1) + '…' : t.intro.text;
+    return `<a href="#t-${esc(t.key)}"><g class="tbox"><rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="12"/>
+      <text class="tname" x="${p.x+16}" y="${p.y+32}">${esc(t.name)}</text>
+      <text class="tfig" x="${p.x+16}" y="${p.y+56}">${ms.length} modules · ${files} files · ${(lines/1000).toFixed(1)}k lines</text>
+      <text class="tfig" x="${p.x+16}" y="${p.y+80}">${esc(intro)}</text></g></a>`;
+  }).join('');
+  svg.innerHTML = `<defs><marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${arrows}${boxes}`;
+}
+
+async function loadPr(n){
+  if(!PRS[n]){
+    const entry = D.prs.find(p => p.number === n);
+    if(!entry) throw new Error(`#${n} isn't in this map`);
+    const r = await fetch(entry.file);
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if(data.format !== DATA_FORMAT) throw new Error(`data format ${data.format}, this page reads ${DATA_FORMAT}`);
+    PRS[n] = data;
+  }
+  return PRS[n];
+}
+
+async function route(){
+  let h = location.hash.slice(1), n = null;
+  const pm = h.match(/^p(\d+)(?:-(.*))?$/);
+  if(pm){ n = +pm[1]; h = pm[2] || ''; }
+  if(n !== null){ try { await loadPr(n); } catch(err){ n = null; } }
+  if(n !== prN || !V){ prN = n; V = buildView(n === null ? null : PRS[n]); IDX = null; stepAt = -1; }
+  document.body.classList.toggle('prmode', prN !== null);
+  $('#prpick').value = prN === null ? '' : String(prN);
   sel = null; let track = null;
-  if(h.startsWith('t-')) track = D.tracks.find(t=>t.key===h.slice(2))?.id ?? null;
-  else if(h.startsWith('m-') && byKey[h.slice(2)]){ sel = byKey[h.slice(2)]; track = curTrack !== null && isShownIn(sel, curTrack) ? curTrack : M[sel].track; }
-  $('#v-home').hidden = track !== null; $('#v-track').hidden = track === null;
-  for(const n of document.querySelectorAll('nav a[data-v]')){ if(n.dataset.v === (track ?? '')) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); }
+  if(h.startsWith('t-')) track = V.tracks.find(t => t.key === h.slice(2))?.id ?? null;
+  else if(h.startsWith('m-')){
+    sel = Object.keys(V.M).find(id => V.M[id].key === h.slice(2)) ?? null;
+    if(sel !== null) track = curTrack !== null && isShownIn(sel, curTrack) ? curTrack : V.M[sel].track;
+  }
+  const summary = prN !== null && track === null;
+  $('#v-home').hidden = track !== null || summary; $('#v-pr').hidden = !summary; $('#v-track').hidden = track === null;
+  for(const nav of document.querySelectorAll('nav a[data-v]')){
+    nav.href = nav.dataset.v === '' ? (H('') === '#' ? '#' : H('')) : trackHash(nav.dataset.v);
+    nav.textContent = nav.dataset.v === '' ? (prN !== null ? `#${prN} summary` : 'Overview') : nav.textContent;
+    if(nav.dataset.v === (track ?? '')) nav.setAttribute('aria-current','page'); else nav.removeAttribute('aria-current');
+  }
+  renderStepbar();
   curTrack = track;
-  if(track === null) return;
-  const t = T[track];
-  $('#trackintro').innerHTML = esc(t.intro.text || `${t.name}: ${D.modules.filter(m=>m.track===track).length} modules.`) + (t.intro.text ? ` <span class="muted" style="font-size:14px">(${esc(SOURCE_WORDS[t.intro.source])})</span>` : '');
+  if(summary){ renderSummary(); return; }
+  if(track === null){ drawOverview(); return; }
+  const t = V.T[track];
+  $('#trackintro').innerHTML = esc(t.intro.text || `${t.name}: ${Object.values(V.M).filter(m => m.track === track).length} modules.`) + (t.intro.text ? ` <span class="muted" style="font-size:14px">(${esc(SOURCE_WORDS[t.intro.source])})</span>` : '');
+  $('#hint').textContent = prN !== null ? HINT_PR : HINT_MAIN;
   drawGraph(); renderDetail();
   if(sel && !pendingHL) document.getElementById('graphwrap').scrollIntoView({block:'nearest'});
 }
 
-function externals(track){
-  const own = new Set(D.modules.filter(m=>m.track===track).map(m=>m.id)), ext = new Set();
-  for(const id of own) for(const t in out[id]) if(!own.has(t)) ext.add(t);
-  return [...ext].sort((x,y)=>M[x].label.localeCompare(M[y].label));
+// ---- next / previous change ----
+function renderStepbar(){
+  const bar = $('#stepbar');
+  bar.hidden = prN === null;
+  if(prN === null) return;
+  $('#prlink').href = H('');
+  $('#prlink').textContent = `#${prN} ${V.pr.pr.title}`;
+  const n = V.steps.length;
+  $('#stepat').textContent = n ? (stepAt < 0 ? `${n} change${n > 1 ? 's' : ''}` : `change ${stepAt + 1} of ${n}`) : 'no source changes';
+  $('#prev').disabled = stepAt <= 0; $('#next').disabled = stepAt >= n - 1;
 }
-function isShownIn(id, track){ return M[id].track === track || externals(track).includes(id); }
+function step(by){
+  if(prN === null || !V.steps.length) return;
+  stepAt = Math.max(0, Math.min(V.steps.length - 1, stepAt + by));
+  const s = V.steps[stepAt];
+  pendingHL = {path: s.path, line: s.line, changesOnly: true};
+  const target = modHash(s.module);
+  if(location.hash === target) route(); else location.hash = target;
+}
+$('#next').addEventListener('click', () => step(1));
+$('#prev').addEventListener('click', () => step(-1));
+document.addEventListener('keydown', e => {
+  if(e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if(e.key === 'j') step(1); else if(e.key === 'k') step(-1);
+});
+
+// ---- the PR's summary ----
+function renderSummary(){
+  const pr = V.pr, M = V.M;
+  const touched = Object.values(M).filter(m => m.touched);
+  const all = {new:0, changed:0, removed:0}; for(const m of touched) for(const k in all) all[k] += m.cnt[k];
+  const add = pr.files.reduce((s,f) => s + f.added, 0) + pr.others.reduce((s,o) => s + o.added, 0);
+  const del = pr.files.reduce((s,f) => s + f.removed, 0) + pr.others.reduce((s,o) => s + o.removed, 0);
+  const label = id => M[id] ? `<a href="${modHash(id)}">${esc(M[id].label)}</a>` : esc(id);
+  const depRow = d => `<li>${label(d[0])} → ${label(d[1])} <span class="muted">${d[2]} import${d[2] > 1 ? 's' : ''}</span></li>`;
+  const tests = pr.others.filter(o => o.tests_module), docs = pr.others.filter(o => !o.tests_module && /\.(md|txt|rst)$/i.test(o.path)), rest = pr.others.filter(o => !o.tests_module && !docs.includes(o));
+  const otherList = l => `<ul class="plain">${l.map(o => `<li>${a(fileLink(o.path, null, o.status === 'removed' ? pr.base.id : pr.head.id), `<code>${esc(o.path)}</code>`)} <span class="muted">${esc(STATUS_WORDS[o.status])}, ${delta(o.added, o.removed)}${o.tests_module && M[o.tests_module] ? ` · tests ${label(o.tests_module)}` : ''}</span></li>`).join('')}</ul>`;
+  const byTrack = V.tracks.map(t => [t, touched.filter(m => m.track === t.id).sort((x,y) => (y.add + y.del) - (x.add + x.del))]).filter(([,l]) => l.length);
+  $('#prsum').innerHTML = `
+    <h2>${a(pr.pr.url, '#' + pr.pr.number)} ${esc(pr.pr.title)}</h2>
+    <p class="muted" style="margin:10px 0 0">${esc(pr.pr.state)}${pr.pr.draft ? ', draft' : ''} · branch <code>${esc(pr.pr.branch)}</code> · head <code>${esc(pr.head.id.slice(0,7))}</code>, compared with where it left the main branch (<code>${esc(pr.base.id.slice(0,7))}</code>) · drawn over the map at <code>${esc(D.commit.id.slice(0,7))}</code> · ${a(pr.pr.url + '/files', 'the diff on GitHub')}</p>
+    <div class="row" style="margin-top:20px">
+      <div><span class="big">${touched.length}</span><small>modules touched</small></div>
+      <div><span class="big">${pr.files.length}</span><small>source files</small></div>
+      <div><span class="big">${delta(add, del)}</span><small>lines, all files</small></div>
+      <div><span class="big">${all.new} / ${all.changed} / ${all.removed}</span><small>public names new / changed / removed</small></div>
+    </div>
+    ${V.steps.length ? `<p><button type="button" class="go" id="startsteps">Start at the first change ▶</button></p>` : ''}
+    <h3>Modules touched</h3>
+    ${byTrack.map(([t,l]) => `<p class="muted" style="margin:14px 0 6px">${esc(t.name)} · <a href="${trackHash(t.id)}">open its map</a></p><div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>Files</th><th>Public names</th><th class="num">Lines</th></tr></thead><tbody>${l.map(m => `<tr><td>${label(m.id)}${m.isNew ? ' <span class="k chg">new module</span>' : ''}${m.gone ? ' <span class="k chg o">removed</span>' : ''}</td><td>${m.files.filter(f => f.status).map(f => `<code>${esc(base(f.path))}</code>${f.lines_outside_names ? ` <span class="muted">(${outsideNames(f.lines_outside_names)})</span>` : ''}`).join(', ')}</td><td>${esc(counts(m.cnt))}</td><td class="num">${delta(m.add, m.del)}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<p class="muted">No source files changed: see the other files below.</p>'}
+    <div class="cols" style="margin-top:8px">
+      <div><h3>New dependencies</h3>${pr.dependencies.some(d => d[3] === 'new') ? `<ul class="plain">${pr.dependencies.filter(d => d[3] === 'new').map(depRow).join('')}</ul>` : '<p class="muted">None: every module imports from the same modules as before.</p>'}</div>
+      <div><h3>Dependencies removed</h3>${pr.dependencies.some(d => d[3] === 'removed') ? `<ul class="plain">${pr.dependencies.filter(d => d[3] === 'removed').map(depRow).join('')}</ul>` : '<p class="muted">None</p>'}</div>
+    </div>
+    ${tests.length ? `<h3>Tests</h3>${otherList(tests)}` : ''}
+    ${docs.length ? `<h3>Docs</h3>${otherList(docs)}` : ''}
+    ${rest.length ? `<h3>Other files</h3>${otherList(rest)}` : ''}`;
+  $('#startsteps')?.addEventListener('click', () => { stepAt = -1; step(1); });
+}
+
+// ---- the map of a track ----
+function externals(track){
+  const own = new Set(Object.values(V.M).filter(m => m.track === track).map(m => m.id)), ext = new Set();
+  for(const id of own) for(const t in V.out[id]) if(!own.has(t)) ext.add(t);
+  return [...ext].sort((x,y) => V.M[x].label.localeCompare(V.M[y].label));
+}
+function isShownIn(id, track){ return V.M[id].track === track || externals(track).includes(id); }
 
 function drawGraph(){
-  const svg = $('#graph'), track = curTrack, t = T[track];
-  const own = D.modules.filter(m=>m.track===track), ext = externals(track);
-  const ncolOwn = Math.max(1, ...own.map(m=>m.column+1)), ncol = ncolOwn + (ext.length ? 1 : 0);
+  const svg = $('#graph'), track = curTrack, t = V.T[track], prm = prN !== null;
+  const own = Object.values(V.M).filter(m => m.track === track), ext = externals(track);
+  const ncolOwn = Math.max(1, ...own.map(m => m.column + 1)), ncol = ncolOwn + (ext.length ? 1 : 0);
   const W = Math.max(760, svg.parentElement.clientWidth || 1000);
   const gap = 26, cw = (W - gap*(ncol-1))/ncol, nh = 36, vg = 8, top = 40;
-  const pos = {}; let Hh = 0;
-  for(const m of own){ const x = m.column*(cw+gap), y = top + m.row*(nh+vg); pos[m.id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh); }
-  ext.forEach((id,i)=>{ const x = ncolOwn*(cw+gap), y = top + i*(nh+vg); pos[id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh); });
+  const rows = {}, pos = {}; let Hh = 0;
+  for(const m of [...own].sort((x,y) => x.row - y.row || x.label.localeCompare(y.label))){
+    const r = rows[m.column] = (rows[m.column] ?? -1) + 1;
+    const x = m.column*(cw+gap), y = top + r*(nh+vg); pos[m.id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh);
+  }
+  ext.forEach((id,i) => { const x = ncolOwn*(cw+gap), y = top + i*(nh+vg); pos[id] = {x,y,w:cw,h:nh}; Hh = Math.max(Hh, y+nh); });
   svg.setAttribute('viewBox', `0 0 ${W} ${Hh+16}`);
-  const maxL = Math.max(1, ...own.map(m=>m.lines));
-  const rel = sel ? {out: out[sel], inc: inc[sel]} : null;
-  const draw = (s, d, cls) => {
-    const A = pos[s], B = pos[d]; if(!A || !B) return '';
+  const maxL = Math.max(1, ...own.map(m => m.lines));
+  const rel = sel ? {out: V.out[sel], inc: V.inc[sel]} : null;
+  const draw = (e, cls) => {
+    const A = pos[e.s], B = pos[e.t]; if(!A || !B) return '';
     let x1, x2, c1; const y1 = A.y+A.h/2, y2 = B.y+B.h/2;
     if(B.x > A.x){ x1 = A.x+A.w; x2 = B.x; c1 = x1+(x2-x1)/2; }
     else if(B.x < A.x){ x1 = A.x; x2 = B.x+B.w; c1 = x1-(x1-x2)/2; }
     else { x1 = A.x+A.w; x2 = B.x+B.w; c1 = x1+40; }
-    return `<path class="edge ${cls}" d="M${x1} ${y1}C${c1} ${y1} ${c1} ${y2} ${x2} ${y2}"${cls?' marker-end="url(#ga)"':''}/>`;
+    const mk = cls.includes('add') || cls.includes('gone') ? 'gc' : cls ? 'ga' : '';
+    return `<path class="edge ${cls}" d="M${x1} ${y1}C${c1} ${y1} ${c1} ${y2} ${x2} ${y2}"${mk ? ` marker-end="url(#${mk})"` : ''}><title>${esc(V.M[e.s].label)} → ${esc(V.M[e.t].label)}: ${e.n} import${e.n > 1 ? 's' : ''}${e.added ? ' (new in this PR)' : e.gone ? ' (removed by this PR)' : ''}</title></path>`;
   };
-  let edges = '';
-  for(const [s,d] of D.dependencies){
-    if(!pos[s] || !pos[d]) continue;
-    if(!sel) edges += draw(s,d,''); else if(s===sel) edges += draw(s,d,'out'); else if(d===sel) edges += draw(s,d,'in');
+  let edges = '', marked = '';
+  for(const e of V.edges){
+    if(!pos[e.s] || !pos[e.t]) continue;
+    if(e.added) marked += draw(e, 'add');
+    else if(e.gone) marked += draw(e, 'gone');
+    else if(!sel) edges += draw(e, '');
+    else if(e.s === sel) edges += draw(e, 'out');
+    else if(e.t === sel) edges += draw(e, 'in');
   }
-  const heads = Array.from({length:ncol}, (_,i)=> i < ncolOwn ? (t.columns[i] || '') : 'From other tracks').map((c,i)=>c?`<text class="colh" x="${i*(cw+gap)}" y="22">${esc(c)}</text>`:'').join('');
-  const nodes = Object.keys(pos).map(id=>{
-    const p = pos[id], m = M[id];
-    let cls = 'node' + (m.track !== track ? ' ext' : '');
-    if(sel){ cls += id===sel ? ' sel' : rel.out[id] ? ' out' : rel.inc[id] ? ' in' : ' dim'; }
-    const tail = sel && id!==sel && (rel.out[id] || rel.inc[id]) ? `${rel.out[id] || rel.inc[id]}×` : '';
-    const label = m.track !== track ? `${T[m.track].name}: ${m.label}` : m.label;
-    const room = Math.floor((cw-20-tail.length*7)/7.2);
-    const shown = label.length > room ? label.slice(0, Math.max(1,room-1)) + '…' : label;
-    return `<g class="${cls}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(label)}"><title>${esc(label)}: ${m.files.length} files, ${m.lines} lines</title>
+  const heads = Array.from({length:ncol}, (_,i) => i < ncolOwn ? (t.columns[i] || '') : 'From other tracks').map((c,i) => c ? `<text class="colh" x="${i*(cw+gap)}" y="22">${esc(c)}</text>` : '').join('');
+  const nodes = Object.keys(pos).map(id => {
+    const p = pos[id], m = V.M[id];
+    let cls = 'node' + (m.track !== track ? ' ext' : '') + (prm && m.touched ? ' chg' : '');
+    if(sel) cls += id === sel ? ' sel' : rel.out[id] ? ' out' : rel.inc[id] ? ' in' : ' dim';
+    else if(prm && !m.touched) cls += ' dim';
+    const tail = prm && m.touched ? `+${m.add} −${m.del}` : sel && id !== sel && (rel.out[id] || rel.inc[id]) ? `${rel.out[id] || rel.inc[id]}×` : '';
+    const label = m.track !== track ? `${V.T[m.track].name}: ${m.label}` : m.label;
+    const room = Math.floor((cw - 20 - tail.length*7)/7.2);
+    const shownLabel = label.length > room ? label.slice(0, Math.max(1, room-1)) + '…' : label;
+    return `<g class="${cls}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(label)}"><title>${esc(label)}: ${m.files.length} files, ${m.lines} lines${prm && m.touched ? `; this PR: +${m.add} −${m.del}, ${counts(m.cnt)}` : ''}</title>
       <rect class="box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="7"/>
       <rect class="size" x="${p.x+1}" y="${p.y+p.h-5}" width="${Math.max(3,(p.w-2)*Math.min(1,m.lines/maxL))}" height="4" rx="2"/>
-      <text x="${p.x+10}" y="${p.y+22}">${esc(shown)}</text><text class="n" x="${p.x+p.w-8}" y="${p.y+22}" text-anchor="end">${esc(tail)}</text></g>`;
+      <text x="${p.x+10}" y="${p.y+22}">${esc(shownLabel)}</text><text class="n" x="${p.x+p.w-8}" y="${p.y+22}" text-anchor="end">${esc(tail)}</text></g>`;
   }).join('');
-  svg.innerHTML = `<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${heads}${edges}${nodes}`;
+  svg.innerHTML = `<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="gc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--chg)"/></marker></defs>${heads}${edges}${nodes}${marked}`;
 }
 
 function chips(map){
-  const e = Object.entries(map).sort((x,y)=>y[1]-x[1]);
+  const e = Object.entries(map).sort((x,y) => y[1] - x[1]);
   if(!e.length) return '<span class="muted">Nothing</span>';
-  return e.map(([id,n])=>`<a class="chip" href="#m-${esc(M[id].key)}" title="${n} imports">${M[id].track!==M[sel].track?esc(T[M[id].track].name)+': ':''}${esc(M[id].label)} <b>${n}</b></a>`).join('');
+  const added = new Set(V.edges.filter(x => x.added).map(x => x.s + '\n' + x.t));
+  return e.map(([id,n]) => { const isNew = added.has(sel + '\n' + id) || added.has(id + '\n' + sel);
+    return `<a class="chip${isNew ? ' chg' : ''}" href="${modHash(id)}" title="${n} imports${isNew ? '; new in this PR' : ''}">${V.M[id].track !== V.M[sel].track ? esc(V.T[V.M[id].track].name) + ': ' : ''}${esc(V.M[id].label)} <b>${n}${isNew ? ' new' : ''}</b></a>`; }).join('');
 }
 function declRow(f, d){
-  return `<li class="${d.owner?'mem':''}" data-line="${d.line}" data-s="${esc((d.name+' '+(d.owner||'')+' '+d.doc).toLowerCase())}" data-t="${d.type?1:0}"><span class="k${d.type?' t':''}">${esc(KIND_SHORT[d.kind]||d.kind)}</span>${a(fileLink(f.path,d.line), `${d.owner?`<span class="muted">${esc(d.owner)}.</span>`:''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc?`<span class="d">${esc(d.doc)}</span>`:''}</li>`;
+  const commit = d.mark === 'removed' ? V.pr.base.id : f.commit;
+  const path = d.mark === 'removed' && f.old_path ? f.old_path : f.path;
+  return `<li class="${d.owner ? 'mem' : ''}${d.mark ? ' ch-' + d.mark : ''}" data-line="${d.line}" data-ch="${d.mark || ''}" data-s="${esc((d.name + ' ' + (d.owner || '') + ' ' + d.doc).toLowerCase())}" data-t="${d.type ? 1 : 0}">${markBadge(d.mark)}<span class="k${d.type ? ' t' : ''}">${esc(KIND_SHORT[d.kind] || d.kind)}</span>${a(fileLink(path, d.line, commit), `${d.owner ? `<span class="muted">${esc(d.owner)}.</span>` : ''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc ? `<span class="d">${esc(d.doc)}</span>` : ''}</li>`;
 }
 
 function renderDetail(){
-  const el = $('#detail');
+  const el = $('#detail'), prm = prN !== null;
   if(!sel){
-    const ms = D.modules.filter(m=>m.track===curTrack).sort((x,y)=>x.column-y.column || x.row-y.row);
-    el.innerHTML = `<h2>${esc(T[curTrack].name)} modules</h2><div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Module</th><th>Description</th><th class="num">Files</th><th class="num">Lines</th></tr></thead><tbody>${ms.map(m=>`<tr><td><a href="#m-${esc(m.key)}"><b>${esc(m.label)}</b></a></td><td>${esc(m.description.text)}</td><td class="num">${m.files.length}</td><td class="num">${m.lines}</td></tr>`).join('')}</tbody></table></div>`;
+    let ms = Object.values(V.M).filter(m => m.track === curTrack).sort((x,y) => x.column - y.column || x.row - y.row);
+    if(prm) ms.sort((x,y) => (y.touched ? 1 : 0) - (x.touched ? 1 : 0));
+    el.innerHTML = `<h2>${esc(V.T[curTrack].name)} modules</h2><div class="scroll" style="margin-top:16px"><table class="stack"><thead><tr><th>Module</th><th>Description</th><th class="num">Files</th><th class="num">${prm ? 'This PR' : 'Lines'}</th></tr></thead><tbody>${ms.map(m => `<tr${prm && m.touched ? ' class="trchg"' : ''}><td><a href="${modHash(m.id)}"><b>${esc(m.label)}</b></a></td><td>${esc(m.description.text)}</td><td class="num">${m.files.length}</td><td class="num">${prm ? (m.touched ? delta(m.add, m.del) : '<span class="muted">untouched</span>') : m.lines}</td></tr>`).join('')}</tbody></table></div>`;
     return;
   }
-  const m = M[sel], folder = m.id === '.' ? '' : m.id;
+  const m = V.M[sel], folder = m.id === '.' ? '' : m.id, onlyChanges = prm && m.touched;
   el.innerHTML = `<div class="cols"><div>
       <h2>${esc(m.label)}</h2>
       <p style="margin:8px 0 0">${a(folderLink(folder), `<code>${esc(folder || '(repository root)')}</code>`)}</p>
+      ${prm ? `<p class="prline">${m.touched ? `<a href="${H('')}">#${prN}</a> changes this module: ${delta(m.add, m.del)} lines, ${esc(counts(m.cnt))}.${m.isNew ? ' It is a new module.' : ''}` : `<a href="${H('')}">#${prN}</a> doesn't change this module.`}</p>` : ''}
       ${m.description.text ? `<p class="lead">${esc(m.description.text)}</p>${fromLine(m.description)}` : '<p class="muted">No description yet.</p>'}
-      <dl><dt>Track</dt><dd><a href="#t-${esc(T[m.track].key)}">${esc(T[m.track].name)}</a></dd>
+      <dl><dt>Track</dt><dd><a href="${trackHash(m.track)}">${esc(V.T[m.track].name)}</a></dd>
         <dt>Size</dt><dd>${m.files.length} files, ${m.lines} lines, ${m.ndecl} public names</dd>
-        <dt>Tests</dt><dd>${m.tests.length ? `<details><summary>${m.tests.length} test file${m.tests.length>1?'s':''}</summary>${m.tests.map(p=>`<div>${a(fileLink(p), `<code>${esc(p)}</code>`)}</div>`).join('')}</details>` : 'None found'}</dd></dl>
-      <h3>Uses</h3><div class="chips">${chips(out[sel])}</div>
-      <h3>Used by</h3><div class="chips">${chips(inc[sel])}</div>
+        <dt>Tests</dt><dd>${m.tests.length ? `<details><summary>${m.tests.length} test file${m.tests.length > 1 ? 's' : ''}</summary>${m.tests.map(p => `<div>${a(fileLink(p), `<code>${esc(p)}</code>`)}</div>`).join('')}</details>` : 'None found'}</dd></dl>
+      <h3>Uses</h3><div class="chips">${chips(V.out[sel])}</div>
+      <h3>Used by</h3><div class="chips">${chips(V.inc[sel])}</div>
     </div><div>
       <h3 style="margin-top:0">Files, types and functions</h3>
       <input class="filt" id="filt" type="search" placeholder="Filter this module" aria-label="Filter this module's names">
-      <label class="cb"><input type="checkbox" id="typesonly"> Types only</label>
-      <div id="files">${m.files.map((f,i)=>`<details class="file" data-i="${i}"><summary>${a(fileLink(f.path), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.errors?'<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>':''}${f.header?`<span class="h">${esc(f.header)}</span>`:''}</summary><ul class="decls">${f.decls.map(d=>declRow(f,d)).join('')}</ul></details>`).join('')}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 20px"><label class="cb"><input type="checkbox" id="typesonly"> Types only</label>${onlyChanges ? `<label class="cb"><input type="checkbox" id="chgonly" checked> Only this PR's changes</label>` : ''}</div>
+      <div id="files">${m.files.map((f,i) => `<details class="file${f.status ? ' fchg' : ''}" data-i="${i}"${f.status && onlyChanges ? ' open' : ''}><summary>${a(fileLink(f.path, null, f.commit), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.status ? `<span class="h"><span class="k chg${f.status === 'changed' ? ' o' : ''}">${esc(STATUS_WORDS[f.status])}</span>${f.old_path ? `from <code>${esc(f.old_path)}</code> ` : ''}${delta(f.added, f.removed)}${f.lines_outside_names ? ` · ${outsideNames(f.lines_outside_names)}` : ''} · <a class="diff" data-p="${esc(f.path)}" href="${esc(V.pr.pr.url)}/files">see the diff</a></span>` : ''}${f.errors ? '<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>' : ''}${f.header ? `<span class="h">${esc(f.header)}</span>` : ''}</summary><ul class="decls">${f.decls.map(d => declRow(f, d)).join('')}</ul></details>`).join('')}</div>
     </div></div>`;
-  for(const fa of el.querySelectorAll('summary a')) fa.addEventListener('click', e=>e.stopPropagation());
-  const filt = $('#filt'), to = $('#typesonly');
+  for(const fa of el.querySelectorAll('summary a')) fa.addEventListener('click', e => e.stopPropagation());
+  for(const d of el.querySelectorAll('a.diff')) diffAnchor(d.dataset.p).then(x => { d.href = `${V.pr.pr.url}/files#${x}`; }).catch(() => {});
+  const filt = $('#filt'), to = $('#typesonly'), co = $('#chgonly');
   const apply = () => {
-    const q = filt.value.trim().toLowerCase(), only = to.checked;
+    const q = filt.value.trim().toLowerCase(), only = to.checked, chg = co?.checked;
     for(const det of el.querySelectorAll('details.file')){
+      const f = m.files[det.dataset.i];
       let any = false;
-      for(const li of det.querySelectorAll('li')){ const ok = (!q || li.dataset.s.includes(q)) && (!only || li.dataset.t==='1'); li.hidden = !ok; any ||= ok; }
-      const nameHit = q && base(m.files[det.dataset.i].path).toLowerCase().includes(q);
-      det.hidden = (q || only) && !any && !nameHit;
+      for(const li of det.querySelectorAll('li')){ const ok = (!q || li.dataset.s.includes(q)) && (!only || li.dataset.t === '1') && (!chg || li.dataset.ch); li.hidden = !ok; any ||= ok; }
+      const nameHit = q && base(f.path).toLowerCase().includes(q);
+      det.hidden = (chg && !f.status) || ((q || only) && !any && !nameHit);
       if(q || only) det.open = any;
     }
   };
-  filt.addEventListener('input', apply); to.addEventListener('change', apply);
+  filt.addEventListener('input', apply); to.addEventListener('change', apply); co?.addEventListener('change', apply);
+  apply();
   if(pendingHL){
     const {path, line} = pendingHL; pendingHL = null;
-    const det = el.querySelector(`details[data-i="${m.files.findIndex(f=>f.path===path)}"]`);
-    if(det){ det.open = true; const li = line && det.querySelector(`li[data-line="${line}"]`); if(li) li.classList.add('hl'); (li||det).scrollIntoView({block:'center'}); }
+    const det = el.querySelector(`details[data-i="${m.files.findIndex(f => f.path === path)}"]`);
+    if(det){
+      if(det.hidden && co){ co.checked = false; apply(); }
+      det.open = true;
+      const li = line ? det.querySelector(`li[data-line="${line}"]`) : null;
+      if(li){ li.hidden = false; li.classList.add('hl'); }
+      (li || det).scrollIntoView({block:'center'});
+    }
   }
 }
 
+// ---- search ----
 function buildIndex(){
-  IDX = [];
-  for(const m of D.modules) for(const f of m.files){
-    IDX.push({n:base(f.path), l:base(f.path).toLowerCase(), m, f, d:null});
-    for(const d of f.decls) IDX.push({n:d.name, l:d.name.toLowerCase(), m, f, d});
+  IDX = []; IDXFOR = prN;
+  for(const m of Object.values(V.M)) for(const f of m.files){
+    IDX.push({n: base(f.path), l: base(f.path).toLowerCase(), m, f, d: null});
+    for(const d of f.decls) if(d.mark !== 'removed') IDX.push({n: d.name, l: d.name.toLowerCase(), m, f, d});
   }
 }
 const q = $('#q'), hits = $('#hits');
 function search(){
   const s = q.value.trim().toLowerCase();
   if(s.length < 2){ hits.style.display = 'none'; return; }
-  if(!IDX) buildIndex();
+  if(!IDX || IDXFOR !== prN) buildIndex();
   const r = [];
-  for(const e of IDX){ const i = e.l.indexOf(s); if(i < 0) continue; r.push([e.l===s?0:i===0?1:2, !e.d || e.d.type ? 0 : 1, e.l.length, e]); }
-  r.sort((x,y)=>x[0]-y[0] || x[1]-y[1] || x[2]-y[2]);
-  shown = r.slice(0,60).map(x=>x[3]);
-  hits.innerHTML = shown.length ? shown.map((e,i)=>`<button type="button" data-i="${i}"><span class="k${!e.d||e.d.type?' t':''}">${e.d?esc(KIND_SHORT[e.d.kind]||e.d.kind):'file'}</span><b>${e.d&&e.d.owner?esc(e.d.owner)+'.':''}${esc(e.n)}</b><small>${esc(T[e.m.track].name)} · ${esc(e.m.label)} · ${esc(base(e.f.path))}${e.d?':'+e.d.line:''}</small></button>`).join('') + (r.length>60?`<button type="button" disabled><small>${r.length-60} more; type more of the name</small></button>`:'') : '<button type="button" disabled><small>Nothing found</small></button>';
+  for(const e of IDX){ const i = e.l.indexOf(s); if(i < 0) continue; r.push([e.l === s ? 0 : i === 0 ? 1 : 2, !e.d || e.d.type ? 0 : 1, e.l.length, e]); }
+  r.sort((x,y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+  shown = r.slice(0, 60).map(x => x[3]);
+  hits.innerHTML = shown.length ? shown.map((e,i) => `<button type="button" data-i="${i}">${e.d ? markBadge(e.d.mark) : ''}<span class="k${!e.d || e.d.type ? ' t' : ''}">${e.d ? esc(KIND_SHORT[e.d.kind] || e.d.kind) : 'file'}</span><b>${e.d && e.d.owner ? esc(e.d.owner) + '.' : ''}${esc(e.n)}</b><small>${esc(V.T[e.m.track].name)} · ${esc(e.m.label)} · ${esc(base(e.f.path))}${e.d ? ':' + e.d.line : ''}</small></button>`).join('') + (r.length > 60 ? `<button type="button" disabled><small>${r.length - 60} more; type more of the name</small></button>` : '') : '<button type="button" disabled><small>Nothing found</small></button>';
   hits.style.display = 'block';
 }
 q.addEventListener('input', search);
 q.addEventListener('focus', search);
-q.addEventListener('keydown', e=>{ if(e.key==='Escape') hits.style.display='none'; if(e.key==='ArrowDown'){ const b = hits.querySelector('button'); if(b){ e.preventDefault(); b.focus(); } } });
-hits.addEventListener('keydown', e=>{ if(e.key==='ArrowDown'){ e.preventDefault(); e.target.nextElementSibling?.focus(); } if(e.key==='ArrowUp'){ e.preventDefault(); (e.target.previousElementSibling||q).focus(); } if(e.key==='Escape'){ hits.style.display='none'; q.focus(); } });
-hits.addEventListener('click', e=>{
+q.addEventListener('keydown', e => { if(e.key === 'Escape') hits.style.display = 'none'; if(e.key === 'ArrowDown'){ const b = hits.querySelector('button'); if(b){ e.preventDefault(); b.focus(); } } });
+hits.addEventListener('keydown', e => { if(e.key === 'ArrowDown'){ e.preventDefault(); e.target.nextElementSibling?.focus(); } if(e.key === 'ArrowUp'){ e.preventDefault(); (e.target.previousElementSibling || q).focus(); } if(e.key === 'Escape'){ hits.style.display = 'none'; q.focus(); } });
+hits.addEventListener('click', e => {
   const b = e.target.closest('button[data-i]'); if(!b) return;
   const h = shown[+b.dataset.i]; hits.style.display = 'none';
   pendingHL = {path: h.f.path, line: h.d ? h.d.line : null};
-  const target = '#m-' + h.m.key;
+  const target = modHash(h.m.id);
   if(location.hash === target) route(); else location.hash = target;
 });
-document.addEventListener('click', e=>{ if(!e.target.closest('.search')) hits.style.display = 'none'; });
+document.addEventListener('click', e => { if(!e.target.closest('.search')) hits.style.display = 'none'; });
 
+$('#prpick').addEventListener('change', e => {
+  const v = e.target.value, rest = location.hash.slice(1).replace(/^p\d+-?/, '');
+  location.hash = v ? `p${v}` + (rest ? '-' + rest : '') : (rest || '');
+});
 const graph = $('#graph');
-const pick = e => { const n = e.target.closest('.node'); if(!n) return; const id = n.dataset.id; location.hash = id === sel ? '#t-' + T[curTrack].key : '#m-' + M[id].key; };
+const pick = e => { const n = e.target.closest('.node'); if(!n) return; const id = n.dataset.id; location.hash = id === sel ? trackHash(curTrack) : modHash(id); };
 graph.addEventListener('click', pick);
-graph.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); pick(e); } });
-const ro = new ResizeObserver(()=>{ if(curTrack !== null) drawGraph(); });
+graph.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(e); } });
+const ro = new ResizeObserver(() => { if(curTrack !== null && !$('#v-track').hidden) drawGraph(); if(!$('#v-home').hidden) drawOverview(); });
+ro.observe($('#v-home'));
 ro.observe($('#graphwrap'));
 window.addEventListener('hashchange', route);
 
-fetch('data.json').then(r=>{ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(data=>{
+fetch('data.json').then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(data => {
   if(data.format !== DATA_FORMAT) throw new Error(`data format ${data.format}, this page reads ${DATA_FORMAT}`);
   init(data);
-}).catch(err=>{ $('#loading .wrap').textContent = 'The map could not be loaded (' + err.message + ').'; });
+}).catch(err => { $('#loading .wrap').textContent = 'The map could not be loaded (' + err.message + ').'; });
 }
 </script>
 </body>
