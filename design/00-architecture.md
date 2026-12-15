@@ -145,8 +145,8 @@ Anti-patterns that need reading the code (a rule written in two places, a commen
 ## 7. Build order
 
 1. Snapshot, Run, Kotlin and TypeScript parsers, defaults, module builder, site: a zero-config map of any repo. Tested on small made-up repos in the engine's own tests, then on a second real project.
-2. Change set, host adapter and the PR overlay, with the summary and next / previous change of section 6 (done); then links between names and the reach of a change (section 5); then code smells; then configuration (the explicit layer).
-3. Publisher (the claude.ai page), agent skill and implied layer; the reviewer session uses it.
+2. Change set, host adapter and the PR overlay, with the summary and next / previous change of section 6 (done); then the **architecture layer**: configuration, the explicit layer and the implied layer drafted from the project's docs, so each track shows its architecture in prose, named layers, modules named by concept with what they own and must never do, and the system diagram (section 3); then links between names and the reach of a change (section 5); then code smells.
+3. Publisher (the claude.ai page) and the agent skill; the reviewer session uses it.
 4. `kiosk_app`'s `codebreeze/` folder, so its map matches today's hand-made one. Done when it does.
 
 ---
@@ -166,6 +166,7 @@ Owner, 12 Dec (in chat, recorded on PR #1):
 - **GitHub is the only code host for now,** behind the host adapter.
 - **Code smells and PR navigation** (owner, 14 Dec): cycles and other anti-patterns show as smells, marked new, fixed or already there on a PR, and the page leads the reviewer through a PR's changes (section 6).
 - **Links between names come first** (owner, 15 Dec): the tool is for top-down, non-linear understanding and review, and reviewing any code needs where and how it links (section 5). Built before code smells.
+- **The architecture layer comes before links** (owner, 15 Dec): the map must show the architecture of the modules, as the first hand-made demo did: each track in prose, named layers, modules named by concept with what they own and must never do, and the system diagram. Without it the map is only folders.
 
 - **A Run module** takes the command line and calls the other modules in order, and fetches the commits a run needs; Snapshot never touches the network (owner, 12 Dec, PR #4).
 
