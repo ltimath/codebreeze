@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import posixpath
+import re
 
 from .builder import Dependency, Graph, Mirror, Module
-from .config import MapConfig, ModuleInfo, Source, Text, Track
+from .config import NO_TEXT, MapConfig, ModuleInfo, Source, Text, Track, mermaid_in
 from .parsers.facts import summary
 from .snapshot import Snapshot
 
@@ -68,7 +69,7 @@ def default_config(graph: Graph, snapshot: Snapshot) -> MapConfig:
             for row, module in enumerate(in_column):
                 modules[module] = ModuleInfo(track, labels[module], column, row,
                                              _description(snapshot, graph.modules[module]))
-    return MapConfig(tuple(tracks), dict(sorted(modules.items())))
+    return MapConfig(tuple(tracks), dict(sorted(modules.items())), default_diagram(snapshot))
 
 
 def _track_of(module: str) -> str:
@@ -223,3 +224,19 @@ def _description(snapshot: Snapshot, module: Module) -> Text:
         largest = max(described, key=lambda f: (sizes[f.path], f.path))
         return Text(largest.facts.header, Source.CODE, largest.path)
     return Text("", Source.CODE, "")
+
+
+# Where a project keeps its system diagram, by file name: architecture docs first, then the root README.
+_ARCHITECTURE_DOC = re.compile(r"(^|/)[^/]*architecture[^/]*\.md$", re.I)
+
+
+def default_diagram(snapshot: Snapshot) -> Text:
+    """The project's system diagram: the first Mermaid diagram in an architecture doc (any Markdown file with
+    "architecture" in its name, by path), else in the root README; no text when there is none."""
+    candidates = sorted(p for p in snapshot.paths if _ARCHITECTURE_DOC.search(p))
+    candidates += [p for p in ("README.md", "readme.md") if p in snapshot.paths]
+    for path in candidates:
+        found = mermaid_in(snapshot.text(path) or "", Source.DOCS, path)
+        if found.value:
+            return found
+    return NO_TEXT

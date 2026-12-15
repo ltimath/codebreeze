@@ -59,6 +59,7 @@ def page_data(commit: Commit, graph: Graph, config: MapConfig, links: Links | No
         "repo": {"name": links.name if links else name, "home": links.home if links else ""},
         "links": None if links is None else {"file": links.file, "line": links.line, "folder": links.folder},
         "commit": _commit(commit),
+        "diagram": _text(config.diagram),
         "tracks": [_track(t, track_keys) for t in config.tracks],
         "modules": [
             {**_module(m_id, config.modules[m_id], module_keys), "tests": list(m.tests),
@@ -121,7 +122,8 @@ def _track(t: Track, track_keys: dict[str, str]) -> dict:
 
 def _module(module: str, info: ModuleInfo, module_keys: dict[str, str]) -> dict:
     return {"id": module, "key": module_keys[module], "track": info.track, "label": info.label, "column": info.column,
-            "row": info.row, "description": _text(info.description)}
+            "row": info.row, "description": _text(info.description), "owns": _text(info.owns),
+            "never": _text(info.never), "references": [{"text": r.text, "path": r.path} for r in info.references]}
 
 
 def _file(path: str, facts: FileFacts) -> dict:
