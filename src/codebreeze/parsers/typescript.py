@@ -71,7 +71,8 @@ def _decls(node: Node, doc: str) -> list[Decl]:
         if name is None:
             return []
         body = node.child_by_field_name("body") or node.child_by_field_name("value")
-        return [Decl(text_of(name), kind, name.start_point.row + 1, None, signature(node, body), doc)]
+        return [Decl(text_of(name), kind, name.start_point.row + 1, None, signature(node, body), doc,
+                     node.start_point.row + 1, node.end_point.row + 1)]
     if node.type in ("lexical_declaration", "variable_declaration"):
         constant = text_of(node.children[0]) == "const"
         out = []
@@ -86,7 +87,8 @@ def _decls(node: Node, doc: str) -> list[Decl]:
                 kind = DeclKind.VALUE if constant else DeclKind.VARIABLE
             prefix = "const" if constant else text_of(node.children[0])
             sig = signature(declarator, value if kind is not DeclKind.FUNCTION else value.child_by_field_name("body"))
-            out.append(Decl(text_of(name), kind, name.start_point.row + 1, None, f"{prefix} {sig}", doc))
+            out.append(Decl(text_of(name), kind, name.start_point.row + 1, None, f"{prefix} {sig}", doc,
+                            declarator.start_point.row + 1, declarator.end_point.row + 1))
         return out
     return []
 

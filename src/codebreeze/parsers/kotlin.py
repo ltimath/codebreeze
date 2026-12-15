@@ -85,7 +85,8 @@ def _decl(node: Node, owner: str | None) -> Decl | None:
     if name is None:
         return None
     body = next((c for c in node.children if c.type in _BODIES or c.type == "="), None)
-    return Decl(text_of(name), kind, name.start_point.row + 1, owner, signature(node, body), doc_before(node))
+    return Decl(text_of(name), kind, name.start_point.row + 1, owner, signature(node, body), doc_before(node),
+                node.start_point.row + 1, node.end_point.row + 1)
 
 
 def _name(node: Node) -> Node | None:
