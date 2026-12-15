@@ -18,6 +18,10 @@ When the output holds PRs (`codebreeze --pr N`), the page offers them in a picke
   - each step opens the module and the file, and highlights the name: "change 5 of 22";
   - the summary has "Start at the first change".
 
+## The overview graph
+
+The overview opens with a graph of the tracks (owner, 15 Dec: the hand-made demo opened with one). Each track is a box with its modules, files, lines and introduction, opening its map. Tracks are placed left to right by who imports whom, like module columns, and arrows show the imports between tracks with their count. Tracks that talk over a network don't import each other and show no arrow. A hand-drawn system diagram, like the demo's, comes with the explicit layer.
+
 ## How it's built
 
 - **One view object** is built from `data.json` alone, or with one PR's data laid over it. Each touched file replaces its main version, new modules and tracks are added, and dependencies are marked new or removed. The map, panels, search and steps all read that view, so the main map and a PR's map share one drawing code.

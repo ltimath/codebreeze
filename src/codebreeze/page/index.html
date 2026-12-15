@@ -121,6 +121,13 @@ tr.trchg td:first-child{box-shadow:inset 3px 0 0 var(--chg)}
 button.go{background:var(--chg);color:#fff}
 .steps button:disabled{opacity:.4;cursor:default}
 #stepat{font-variant-numeric:tabular-nums;min-width:9em;text-align:center}
+svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:Inter,sans-serif}
+.tbox rect{fill:var(--sel);stroke:var(--ink);stroke-width:1.5}
+.tbox:hover rect{stroke-width:3}
+.tname{font:700 20px "Space Grotesk",Inter,sans-serif;fill:var(--ink)}
+.tfig{font-size:13px;fill:var(--ink)}
+.tarrow{fill:none;stroke:var(--ink);stroke-width:1.6}
+.tlabel{font-size:12.5px;fill:var(--mute)}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -144,6 +151,8 @@ button.go{background:var(--chg);color:#fff}
 <main>
   <div id="loading" class="band"><div class="wrap">Loading the map…</div></div>
   <section id="v-home" hidden><div class="band"><div class="wrap">
+    <figure style="margin:0 0 28px"><div class="scroll"><svg class="overview" id="overview" role="img" aria-label="The tracks and the imports between them"></svg></div>
+      <figcaption class="muted" style="font-size:14.5px;margin-top:8px">Each box is a track; open one to see its modules. Arrows are imports from one track's code into another's, with their count. Parts that talk over a network (HTTP, MQTT) don't import each other, so no arrow joins them.</figcaption></figure>
     <h2>Tracks</h2>
     <div class="cards" id="trackcards" style="margin-top:16px"></div>
     <div id="prlist"></div>
@@ -257,6 +266,55 @@ function init(data){
   route();
 }
 
+// ---- the overview: tracks and the imports between them ----
+function drawOverview(){
+  const svg = $('#overview'), main = buildView(null);
+  const between = {}, outs = {};
+  for(const e of main.edges){
+    const a = main.M[e.s].track, b = main.M[e.t].track;
+    if(a === b) continue;
+    between[a + '\n' + b] = (between[a + '\n' + b] || 0) + e.n;
+    (outs[a] ||= new Set()).add(b);
+  }
+  // Like the module columns: tracks that import nothing from other tracks go right, the ones importing them left.
+  const height = {}, visiting = new Set();
+  const heightOf = id => {
+    if(id in height) return height[id];
+    if(visiting.has(id)) return 0;
+    visiting.add(id);
+    let h = 0; for(const b of outs[id] || []) h = Math.max(h, 1 + heightOf(b));
+    visiting.delete(id);
+    return height[id] = h;
+  };
+  const top = Math.max(0, ...D.tracks.map(t => heightOf(t.id)));
+  const W = Math.max(640, svg.parentElement.clientWidth || 900);
+  const ncol = top + 1, gap = 90, bw = Math.min(320, (W - gap*(ncol-1)) / ncol), bh = 104, vg = 22;
+  const rows = {}, pos = {}; let Hh = 0;
+  for(const t of D.tracks){
+    const c = top - heightOf(t.id), r = rows[c] = (rows[c] ?? -1) + 1;
+    const x = c*(bw+gap) + (ncol === 1 ? (W - bw)/2 : 0), y = r*(bh+vg) + 4;
+    pos[t.id] = {x, y}; Hh = Math.max(Hh, y + bh + 4);
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`);
+  const arrows = Object.entries(between).map(([k,n]) => {
+    const [a,b] = k.split('\n'), A = pos[a], B = pos[b];
+    const back = B.x <= A.x, x1 = back ? A.x : A.x + bw, x2 = back ? B.x + bw : B.x, y1 = A.y + bh/2, y2 = B.y + bh/2;
+    const c = (x1 + x2)/2, label = `${n} import${n > 1 ? 's' : ''}`;
+    return `<path class="tarrow" d="M${x1} ${y1}C${c} ${y1} ${c} ${y2} ${x2} ${y2}" marker-end="url(#ta)"/><text class="tlabel" x="${c + 8}" y="${(y1+y2)/2}">${esc(label)}</text>`;
+  }).join('');
+  const boxes = D.tracks.map(t => {
+    const p = pos[t.id], ms = Object.values(main.M).filter(m => m.track === t.id);
+    const files = ms.reduce((s,m) => s + m.files.length, 0), lines = ms.reduce((s,m) => s + m.lines, 0);
+    const room = Math.floor((bw - 32)/7);
+    const intro = t.intro.text.length > room ? t.intro.text.slice(0, room - 1) + '…' : t.intro.text;
+    return `<a href="#t-${esc(t.key)}"><g class="tbox"><rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="12"/>
+      <text class="tname" x="${p.x+16}" y="${p.y+32}">${esc(t.name)}</text>
+      <text class="tfig" x="${p.x+16}" y="${p.y+56}">${ms.length} modules · ${files} files · ${(lines/1000).toFixed(1)}k lines</text>
+      <text class="tfig" x="${p.x+16}" y="${p.y+80}">${esc(intro)}</text></g></a>`;
+  }).join('');
+  svg.innerHTML = `<defs><marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>${arrows}${boxes}`;
+}
+
 async function loadPr(n){
   if(!PRS[n]){
     const entry = D.prs.find(p => p.number === n);
@@ -294,7 +352,7 @@ async function route(){
   renderStepbar();
   curTrack = track;
   if(summary){ renderSummary(); return; }
-  if(track === null) return;
+  if(track === null){ drawOverview(); return; }
   const t = V.T[track];
   $('#trackintro').innerHTML = esc(t.intro.text || `${t.name}: ${Object.values(V.M).filter(m => m.track === track).length} modules.`) + (t.intro.text ? ` <span class="muted" style="font-size:14px">(${esc(SOURCE_WORDS[t.intro.source])})</span>` : '');
   $('#hint').textContent = prN !== null ? HINT_PR : HINT_MAIN;
@@ -529,7 +587,8 @@ const graph = $('#graph');
 const pick = e => { const n = e.target.closest('.node'); if(!n) return; const id = n.dataset.id; location.hash = id === sel ? trackHash(curTrack) : modHash(id); };
 graph.addEventListener('click', pick);
 graph.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(e); } });
-const ro = new ResizeObserver(() => { if(curTrack !== null && !$('#v-track').hidden) drawGraph(); });
+const ro = new ResizeObserver(() => { if(curTrack !== null && !$('#v-track').hidden) drawGraph(); if(!$('#v-home').hidden) drawOverview(); });
+ro.observe($('#v-home'));
 ro.observe($('#graphwrap'));
 window.addEventListener('hashchange', route);
 
