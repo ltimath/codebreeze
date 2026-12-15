@@ -44,7 +44,8 @@ class DeclKind(enum.Enum):
 @dataclass(frozen=True)
 class Decl:
     """One public name: its kind, the line of its name, the type it belongs to (None at the top level), its
-    declaration up to its body, and the first sentences of its doc comment."""
+    declaration up to its body, the first sentences of its doc comment, and the first and last lines of its
+    declaration (annotations and body included, doc comment left out)."""
 
     name: str
     kind: DeclKind
@@ -52,6 +53,8 @@ class Decl:
     owner: str | None
     signature: str
     doc: str
+    first_line: int
+    last_line: int
 
 
 @dataclass(frozen=True)
