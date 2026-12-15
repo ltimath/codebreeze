@@ -71,7 +71,8 @@ Three rules:
 The result is stored in the output, together with the commit and a fingerprint of each source document, and read back through the publisher on the next run: for now, from the claude.ai page itself. It is reused until one of them changes, so two runs on the same docs give the same map. If it is missing, the next run makes it again. It is never committed to the project's repo by the tool.
 
 **Explicit (stated).** The project's `codebreeze/` folder:
-- `codebreeze/config.yaml`: tracks, how files become modules (ordered folder patterns), test file patterns, link patterns, which docs feed the implied layer, an optional system diagram;
+- `codebreeze/config.toml`: tracks, how files become modules (ordered folder patterns), test file patterns, link patterns, which docs feed the implied layer. TOML, because Python reads it with no extra dependency;
+- **the system diagram:** a Mermaid diagram, drawn on the overview. By default it is the one in the project's architecture doc, so the doc and the map share one diagram; `codebreeze/` can name another. Its boxes can link to a track or module by naming it. A hand-drawn SVG override may come later;
 - any number of Markdown files, laid out as the project likes (one per top-level code folder, per track or per module). The engine reads every `.md` file in the folder and finds each module by the path in its section heading. A section holds the module's job, what it owns, what it must never do and its references. Markdown, so it reads as a document and diffs cleanly.
 
 Any field left out falls back to the implied layer, then the default.
@@ -167,6 +168,7 @@ Owner, 12 Dec (in chat, recorded on PR #1):
 - **Code smells and PR navigation** (owner, 14 Dec): cycles and other anti-patterns show as smells, marked new, fixed or already there on a PR, and the page leads the reviewer through a PR's changes (section 6).
 - **Links between names come first** (owner, 15 Dec): the tool is for top-down, non-linear understanding and review, and reviewing any code needs where and how it links (section 5). Built before code smells.
 - **The architecture layer comes before links** (owner, 15 Dec): the map must show the architecture of the modules, as the first hand-made demo did: each track in prose, named layers, modules named by concept with what they own and must never do, and the system diagram. Without it the map is only folders.
+- **The system diagram is Mermaid** (owner, 15 Dec): one home with the architecture doc, readable as text in review, kept current by anyone or the agent. Its automatic layout is less deliberate than a hand drawing; an SVG override can be added later if a project needs one. Settings are TOML rather than YAML, to need no extra dependency.
 
 - **A Run module** takes the command line and calls the other modules in order, and fetches the commits a run needs; Snapshot never touches the network (owner, 12 Dec, PR #4).
 
