@@ -11,12 +11,15 @@ from pathlib import Path
 
 from . import site
 from .builder import build
+from .changes import change_set
 from .defaults import default_config, mirror_of, module_of
-from .host import links_for
+from .host import HostError, PullRequest, links_for, pull_request
 from .snapshot import Snapshot, SnapshotError, SnapshotFailure
 
 # How much history a fetch brings: one commit is enough to draw it.
 FETCH_DEPTH = 1
+# How deep to fetch a PR's history, step by step, until where it left the main branch is found.
+HISTORY_STEPS = (50, 500, 5000)
 
 
 class Exit(enum.IntEnum):
@@ -27,27 +30,73 @@ class Exit(enum.IntEnum):
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`codebreeze --out DIR [--repo PATH] [--ref REF] [--remote NAME]`: draws the map of one commit into DIR."""
+    """`codebreeze --out DIR [--repo PATH] [--ref REF] [--remote NAME] [--pr N ...]`: draws the map of one commit into
+    DIR, with each PR's changes laid over it."""
     parser = argparse.ArgumentParser(prog="codebreeze", description="Draw a code map of one commit.")
     parser.add_argument("--out", type=Path, required=True, help="the folder to write the page and its data into")
     parser.add_argument("--repo", type=Path, default=Path("."), help="the repository's folder (default: here)")
     parser.add_argument("--ref", help="the commit, branch or tag to draw (default: the remote's default branch)")
     parser.add_argument("--remote", default="origin", help="the remote to fetch from and link to (default: origin)")
+    parser.add_argument("--pr", type=int, action="append", default=[], metavar="N",
+                        help="a PR to lay over the map (repeat for more); needs the GitHub command line, gh")
     args = parser.parse_args(argv)
+    links = links_for(_git(args.repo, "remote", "get-url", args.remote) or "")
     try:
         snapshot = open_commit(args.repo, args.ref or default_ref(args.repo, args.remote), args.remote)
-    except SnapshotError as e:
+        prs = [pull_request(links, n) for n in args.pr]
+        with snapshot:
+            graph = build(snapshot, module_of, mirror_of)
+            config = default_config(graph, snapshot)
+            pr_maps = [pr_map(args.repo, args.remote, pr) for pr in prs]
+    except (SnapshotError, HostError) as e:
         print(f"codebreeze: {e}", file=sys.stderr)
         return Exit.FAILED
-    with snapshot:
-        graph = build(snapshot, module_of, mirror_of)
-        config = default_config(graph, snapshot)
-        links = links_for(_git(args.repo, "remote", "get-url", args.remote) or "")
-        site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name)
+    site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name, tuple(pr_maps))
     files = sum(len(m.files) for m in graph.modules.values())
     print(f"codebreeze: {snapshot.commit.id[:7]}: {len(graph.modules)} modules, {files} files, "
           f"{len(graph.dependencies)} dependencies → {args.out / site.PAGE}")
+    for m in pr_maps:
+        names = sum(len(f.names) for f in m.changes.files)
+        print(f"codebreeze: #{m.pr.number}: {len(m.changes.files)} source files, {names} public names changed, "
+              f"{len(m.changes.others)} other files")
     return Exit.OK
+
+
+def pr_map(repo: Path, remote: str, pr: PullRequest) -> site.PullRequestMap:
+    """A PR's change set and the head's default layer, comparing its head with where it left the main branch."""
+    base_id = merge_base(repo, remote, pr)
+    with Snapshot.open(repo, base_id) as base, Snapshot.open(repo, pr.head) as head:
+        base_graph, head_graph = build(base, module_of, mirror_of), build(head, module_of, mirror_of)
+        return site.PullRequestMap(pr, change_set(repo, base.commit, head.commit, base_graph, head_graph),
+                                   default_config(head_graph, head))
+
+
+def merge_base(repo: Path, remote: str, pr: PullRequest) -> str:
+    """Where the PR left the main branch: the merge base of its head and the base commit the host recorded for it
+    (for a merged PR, the main branch already holds the head). Fetches the head, the base and then more history,
+    `HISTORY_STEPS` at a time, until the clone holds it."""
+    for commit, ref in ((pr.head, pr.head_ref), (pr.base, pr.base)):
+        if _git(repo, "cat-file", "-e", f"{commit}^{{commit}}") is None:
+            _fetch(repo, remote, f"--depth={HISTORY_STEPS[0]}", ref)
+    for depth in (0, *HISTORY_STEPS):
+        if depth:
+            _fetch(repo, remote, f"--deepen={depth}", pr.head_ref, pr.base)
+        found = _git(repo, "merge-base", pr.base, pr.head)
+        if found:
+            return found.strip()
+    raise SnapshotError(SnapshotFailure.COMMIT_NOT_FOUND,
+                        f"where PR #{pr.number} left its base: no common history within {HISTORY_STEPS[-1]} commits")
+
+
+def _fetch(repo: Path, remote: str, *args: str) -> None:
+    """`git fetch` from the remote; a refusal is the commit not being found, with git's reason."""
+    try:
+        subprocess.run(["git", "-C", str(repo), "fetch", "--quiet", remote, *args], check=True, capture_output=True,
+                       text=True)
+    except subprocess.CalledProcessError as e:
+        raise SnapshotError(SnapshotFailure.COMMIT_NOT_FOUND,
+                            f"{args[-1]!r} is not in this clone, and fetching it from {remote} failed: "
+                            f"{e.stderr.strip()}") from e
 
 
 def default_ref(repo: Path, remote: str) -> str:
@@ -65,13 +114,7 @@ def open_commit(repo: Path, ref: str, remote: str) -> Snapshot:
         except SnapshotError as e:
             if e.reason is not SnapshotFailure.COMMIT_NOT_FOUND:
                 raise
-    name = ref.removeprefix(f"{remote}/")
-    try:
-        subprocess.run(["git", "-C", str(repo), "fetch", "--quiet", f"--depth={FETCH_DEPTH}", remote, name],
-                       check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError as e:
-        raise SnapshotError(SnapshotFailure.COMMIT_NOT_FOUND,
-                            f"{ref!r} is not in this clone, and fetching it from {remote} failed: {e.stderr.strip()}") from e
+    _fetch(repo, remote, f"--depth={FETCH_DEPTH}", ref.removeprefix(f"{remote}/"))
     return Snapshot.open(repo, "FETCH_HEAD")
 
 

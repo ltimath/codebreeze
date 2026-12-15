@@ -22,7 +22,7 @@ def written(repo, tmp_path, files, links=None):
     repo.commit(files)
     with Snapshot.open(repo.path, "main") as snap:
         graph = build(snap, module_of, mirror_of)
-        site.write(tmp_path / "out", snap.commit, graph, default_config(graph, snap), links, "repo")
+        site.write(tmp_path / "out", snap.commit, graph, default_config(graph, snap), links, "repo", ())
     return json.loads((tmp_path / "out" / site.DATA).read_text())
 
 
@@ -55,3 +55,4 @@ def test_keys_are_safe_and_distinct(repo, tmp_path):
     assert {m["id"]: m["key"] for m in data["modules"]} == {".": "root", "a-b": "a-b", "a.b": "a-b-2"}
     assert {t["id"]: t["key"] for t in data["tracks"]} == {".": "root", "a-b": "a-b", "a.b": "a-b-2"}
     assert data["links"] is None and data["repo"] == {"name": "repo", "home": ""}
+    assert data["prs"] == []
