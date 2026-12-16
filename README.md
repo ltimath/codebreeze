@@ -13,7 +13,7 @@ v1's limits: Kotlin and TypeScript only; GitHub only; links between modules only
 Python 3.11 or newer.
 
 ```
-pip install git+https://github.com/ltimath/codebreeze
+pip install "git+https://github.com/ltimath/codebreeze@v1.0.0"
 codebreeze --repo path/to/repo --out map        # the remote's default branch
 codebreeze --repo path/to/repo --ref feature --out map
 codebreeze --repo path/to/repo --out map --pr 12 --pr 15   # PRs laid over the map; needs gh

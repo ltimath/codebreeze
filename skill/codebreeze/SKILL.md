@@ -12,7 +12,7 @@ codebreeze draws a commit's modules, their dependencies and every public name, l
 Python 3.11 or newer; `gh` (signed in) for PRs.
 
 ```
-pip install "git+https://github.com/ltimath/codebreeze"
+pip install "git+https://github.com/ltimath/codebreeze@v1.0.0"
 ```
 
 ## 2. The implied layer: the architecture from the project's docs
