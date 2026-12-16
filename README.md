@@ -4,7 +4,9 @@ A coding and review aid for quickly understanding complex code bases, and for re
 
 codebreeze draws a code base as a map of modules, their dependencies and their public names, each linked to its line on GitHub, pinned to one commit. On a pull request it marks what the PR changes on that same full map. It works with no configuration, and a project can add descriptions of its modules from its own docs or in a `codebreeze/` folder.
 
-Status: v1 in progress. See `design/00-architecture.md`. It draws a commit's map, with pull requests laid over it and the architecture stated in a project's docs or `codebreeze/` folder. Links between names and code smells come next.
+Status: v1. See `design/00-architecture.md`. It draws a commit's map, with pull requests laid over it and the architecture stated in a project's docs or `codebreeze/` folder. Links between names (used by / uses, and the reach of a PR's change) and code smells come next.
+
+v1's limits: Kotlin and TypeScript only; GitHub only; links between modules only, not yet between names; the page needs a web server.
 
 ## Use
 
