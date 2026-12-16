@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 import tree_sitter_kotlin
 from tree_sitter import Language, Node, Parser
 
-from .facts import Decl, DeclKind, FileFacts, doc_before, file_header, leading_comment, signature, text_of
+from .facts import Decl, DeclKind, FileFacts, doc_before, file_header, leading_comment, quiet_lines, signature, text_of
 from .project import Project
 
 _LANGUAGE = Language(tree_sitter_kotlin.language())
@@ -28,7 +28,8 @@ def is_test(path: str) -> bool:
 
 def parse(path: str, text: str) -> FileFacts:
     """The facts of one Kotlin file: public top-level names, and the public functions and types of top-level types."""
-    root = Parser(_LANGUAGE).parse(text.encode("utf-8")).root_node
+    encoded = text.encode("utf-8")
+    root = Parser(_LANGUAGE).parse(encoded).root_node
     namespace = None
     imports: list[str] = []
     decls: list[Decl] = []
@@ -48,7 +49,7 @@ def parse(path: str, text: str) -> FileFacts:
     stem = posixpath.splitext(posixpath.basename(path))[0]
     ordered = tuple(decls)
     return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), namespace,
-                     root.has_error, len(text.splitlines()))
+                     root.has_error, len(text.splitlines()), quiet_lines(root, encoded))
 
 
 def _members(node: Node, owner: str) -> list[Decl]:

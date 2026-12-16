@@ -132,6 +132,15 @@ svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:In
 .sysdiagram svg{max-width:100%;height:auto}
 .sysdiagram g.linked{cursor:pointer}
 .sysdiagram g.linked:hover rect,.sysdiagram g.linked:hover polygon{stroke-width:3px}
+.k.quiet{background:transparent;color:var(--mute);border-style:dashed}
+.k.code{background:transparent;color:var(--ink)}
+.note{border-left:4px solid var(--chg);background:var(--soft);padding:8px 14px;margin:8px 0 12px;font-size:15px}
+.note p{margin:6px 0}.note.small{font-size:14px;margin:6px 0 0}
+.note .stale{color:var(--chg);font-weight:600}
+ol.files{padding-left:1.6em;margin:8px 0}ol.files li{padding:6px 0;border-bottom:1px solid var(--line)}
+.fnote{color:var(--mute);font-size:14.5px;margin-top:2px}
+#stepbar .steps{flex-wrap:wrap}
+#fileat,#stepat{min-width:0}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -150,7 +159,8 @@ svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:In
 </header>
 <div id="stepbar" hidden><div class="wrap">
   <a id="prlink" href="#"></a>
-  <span class="steps"><button type="button" id="prev" aria-label="Previous change (k)">◀ Previous</button><span id="stepat" aria-live="polite"></span><button type="button" id="next" aria-label="Next change (j)">Next ▶</button></span>
+  <span class="steps"><button type="button" id="pfile" aria-label="Previous file (p)">◀ File</button><span id="fileat" aria-live="polite"></span><button type="button" id="nfile" aria-label="Next file (n)">File ▶</button></span>
+  <span class="steps"><button type="button" id="prev" aria-label="Previous change (k)">◀ Change</button><span id="stepat" aria-live="polite"></span><button type="button" id="next" aria-label="Next change (j)">Change ▶</button></span>
 </div></div>
 <main>
   <div id="loading" class="band"><div class="wrap">Loading the map…</div></div>
@@ -185,7 +195,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const $ = s => document.querySelector(s);
 const base = p => p.split('/').pop();
 const encPath = p => p.split('/').map(encodeURIComponent).join('/');
-let D, V, PRS = {}, prN = null, sel = null, curTrack = null, pendingHL = null, IDX = null, IDXFOR, shown = [], stepAt = -1;
+let D, V, PRS = {}, prN = null, sel = null, curTrack = null, pendingHL = null, IDX = null, IDXFOR, shown = [], at = {file: -1, name: -1};
 
 // ---- the view: main, or main with one PR laid over it ----
 function buildView(pr){
@@ -217,17 +227,19 @@ function buildView(pr){
     m.touched = m.files.some(f => f.status);
   }
   for(const e of edges) if(M[e.s] && M[e.t] && !e.gone){ out[e.s][e.t] = e.n; inc[e.t][e.s] = e.n; }
-  // Every change in reading order: track, module (column, row), file, then each marked name, or the file itself.
-  const steps = [];
+  // The PR's changed files in review order (track, module by column and row, file), each with its changed names;
+  // review notes are attached to the files and names they describe.
+  const files = [];
   if(pr) for(const t of tracks){
     const ms = Object.values(M).filter(m => m.track === t.id && m.touched).sort((x,y) => x.column - y.column || x.row - y.row);
     for(const m of ms) for(const f of m.files.filter(f => f.status)){
-      const marked = f.decls.filter(d => d.mark);
-      if(marked.length) for(const d of marked) steps.push({module: m.id, path: f.path, line: d.line, mark: d.mark, name: d.name});
-      else steps.push({module: m.id, path: f.path, line: null, mark: f.status, name: base(f.path)});
+      const note = pr.notes?.files[f.path];
+      f.note = note || null;
+      for(const d of f.decls) d.note = (d.mark && (note?.names[d.owner ? d.owner + '.' + d.name : d.name] ?? note?.names[d.name])) || null;
+      files.push({module: m.id, path: f.path, file: f, names: f.decls.filter(d => d.mark)});
     }
   }
-  return {M, T, tracks, edges, out, inc, steps, pr};
+  return {M, T, tracks, edges, out, inc, files, pr};
 }
 
 const H = x => '#' + (prN ? `p${prN}` + (x ? '-' : '') : '') + (x || '');
@@ -245,6 +257,10 @@ const delta = (add, del) => `<span class="plus">+${add}</span> <span class="minu
 const counts = c => ['new','changed','removed'].filter(k => c[k]).map(k => `${c[k]} ${k}`).join(', ') || 'no public names changed';
 const outsideNames = n => `${n} changed line${n > 1 ? 's' : ''} outside its public names`;
 const markBadge = m => m ? `<span class="k chg${m === 'changed' ? ' o' : ''}">${esc(m)}</span>` : '';
+const changeBadge = c => c === 'comments only' ? ' <span class="k quiet">comments only</span>' : c === 'code' ? ' <span class="k code">code</span>' : '';
+const paras = t => t.split(/\n\n+/).map(p => `<p>${esc(p)}</p>`).join('');
+const firstSentence = t => { const m = t.match(/^.+?[.!?](\s|$)/s); return (m ? m[0] : t).trim(); };
+const noteBox = (n, stale) => n ? `<div class="note">${stale ? '<p class="stale">Written for an earlier head; this file has changed since.</p>' : ''}${paras(n)}</div>` : '';
 async function diffAnchor(path){
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path));
   return 'diff-' + [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,'0')).join('');
@@ -371,7 +387,7 @@ async function route(){
   const pm = h.match(/^p(\d+)(?:-(.*))?$/);
   if(pm){ n = +pm[1]; h = pm[2] || ''; }
   if(n !== null){ try { await loadPr(n); } catch(err){ n = null; } }
-  if(n !== prN || !V){ prN = n; V = buildView(n === null ? null : PRS[n]); IDX = null; stepAt = -1; }
+  if(n !== prN || !V){ prN = n; V = buildView(n === null ? null : PRS[n]); IDX = null; at = {file: -1, name: -1}; }
   document.body.classList.toggle('prmode', prN !== null);
   $('#prpick').value = prN === null ? '' : String(prN);
   sel = null; let track = null;
@@ -394,34 +410,61 @@ async function route(){
   const t = V.T[track];
   $('#trackintro').innerHTML = esc(t.intro.text || `${t.name}: ${Object.values(V.M).filter(m => m.track === track).length} modules.`) + (t.intro.text ? ` <span class="muted" style="font-size:14px">(${esc(SOURCE_WORDS[t.intro.source])})</span>` : '');
   $('#hint').textContent = prN !== null ? HINT_PR : HINT_MAIN;
+  // A step or a search hit scrolls to its file or name (renderDetail does it); a plain pick shows the map.
+  const highlighting = pendingHL !== null;
   drawGraph(); renderDetail();
-  if(sel && !pendingHL) document.getElementById('graphwrap').scrollIntoView({block:'nearest'});
+  if(sel && !highlighting) document.getElementById('graphwrap').scrollIntoView({block:'nearest'});
 }
 
-// ---- next / previous change ----
+// ---- file by file, then change by change ----
 function renderStepbar(){
   const bar = $('#stepbar');
   bar.hidden = prN === null;
   if(prN === null) return;
   $('#prlink').href = H('');
   $('#prlink').textContent = `#${prN} ${V.pr.pr.title}`;
-  const n = V.steps.length;
-  $('#stepat').textContent = n ? (stepAt < 0 ? `${n} change${n > 1 ? 's' : ''}` : `change ${stepAt + 1} of ${n}`) : 'no source changes';
-  $('#prev').disabled = stepAt <= 0; $('#next').disabled = stepAt >= n - 1;
+  const n = V.files.length, f = V.files[at.file];
+  $('#fileat').innerHTML = !n ? 'no source changes' : !f ? `${n} file${n > 1 ? 's' : ''}` :
+    `file ${at.file + 1} of ${n} · <code>${esc(base(f.path))}</code>${changeBadge(f.file.change)}`;
+  const k = f ? f.names.length : 0;
+  $('#stepat').textContent = !f ? '' : !k ? 'no public name changed' : at.name < 0 ? `${k} change${k > 1 ? 's' : ''} in this file` : `change ${at.name + 1} of ${k} in this file`;
+  $('#pfile').disabled = at.file <= 0; $('#nfile').disabled = at.file >= n - 1;
+  $('#prev').disabled = at.file < 0 || (at.file === 0 && at.name <= 0);
+  $('#next').disabled = !n || (at.file === n - 1 && at.name >= k - 1);
 }
-function step(by){
-  if(prN === null || !V.steps.length) return;
-  stepAt = Math.max(0, Math.min(V.steps.length - 1, stepAt + by));
-  const s = V.steps[stepAt];
-  pendingHL = {path: s.path, line: s.line, changesOnly: true};
-  const target = modHash(s.module);
+function go(file, name){
+  if(prN === null || !V.files.length) return;
+  at = {file, name};
+  const f = V.files[file], d = name >= 0 ? f.names[name] : null;
+  pendingHL = {path: f.path, line: d ? d.line : null};
+  const target = modHash(f.module);
   if(location.hash === target) route(); else location.hash = target;
 }
-$('#next').addEventListener('click', () => step(1));
-$('#prev').addEventListener('click', () => step(-1));
+function stepFile(by){
+  const i = Math.max(0, Math.min(V.files.length - 1, at.file + by));
+  go(i, -1);
+}
+function stepChange(by){
+  const n = V.files.length; if(!n) return;
+  let {file, name} = at;
+  if(file < 0){ file = 0; name = -1; }
+  if(by > 0){
+    if(name + 1 < V.files[file].names.length) return go(file, name + 1);
+    if(file + 1 < n) return go(file + 1, -1);  // a new file opens on itself, with its note, before its changes
+  } else {
+    if(name > 0) return go(file, name - 1);
+    if(name === 0) return go(file, -1);
+    if(file > 0){ const k = V.files[file - 1].names.length; return go(file - 1, k - 1); }
+  }
+}
+$('#nfile').addEventListener('click', () => stepFile(1));
+$('#pfile').addEventListener('click', () => stepFile(-1));
+$('#next').addEventListener('click', () => stepChange(1));
+$('#prev').addEventListener('click', () => stepChange(-1));
 document.addEventListener('keydown', e => {
-  if(e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if(e.key === 'j') step(1); else if(e.key === 'k') step(-1);
+  if(e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || prN === null) return;
+  if(e.key === 'j') stepChange(1); else if(e.key === 'k') stepChange(-1);
+  else if(e.key === 'n') stepFile(1); else if(e.key === 'p') stepFile(-1);
 });
 
 // ---- the PR's summary ----
@@ -445,7 +488,10 @@ function renderSummary(){
       <div><span class="big">${delta(add, del)}</span><small>lines, all files</small></div>
       <div><span class="big">${all.new} / ${all.changed} / ${all.removed}</span><small>public names new / changed / removed</small></div>
     </div>
-    ${V.steps.length ? `<p><button type="button" class="go" id="startsteps">Start at the first change ▶</button></p>` : ''}
+    ${pr.notes?.summary ? `<div class="note"><b>Review notes</b>${paras(pr.notes.summary)}</div>` : `<p class="muted">No review notes for this PR. An agent that reviewed or wrote it can add them (the codebreeze skill, "review notes").</p>`}
+    ${V.files.length ? `<p><button type="button" class="go" id="startsteps">Start with the first file ▶</button></p>` : ''}
+    <h3>Files, in review order</h3>
+    ${V.files.length ? `<ol class="files">${V.files.map((f,i) => `<li><a href="${modHash(f.module)}" data-file="${i}"><code>${esc(f.path.split('/').slice(-2).join('/'))}</code></a> <span class="muted">${esc(M[f.module].label)} · ${esc(STATUS_WORDS[f.file.status])}, ${delta(f.file.added, f.file.removed)}</span>${changeBadge(f.file.change)}${f.names.length ? ` <span class="muted">· ${f.names.length} name${f.names.length > 1 ? 's' : ''}</span>` : ''}${f.file.note?.text ? `<div class="fnote">${esc(firstSentence(f.file.note.text))}</div>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No source files changed.</p>'}
     <h3>Modules touched</h3>
     ${byTrack.map(([t,l]) => `<p class="muted" style="margin:14px 0 6px">${esc(t.name)} · <a href="${trackHash(t.id)}">open its map</a></p><div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>Files</th><th>Public names</th><th class="num">Lines</th></tr></thead><tbody>${l.map(m => `<tr><td>${label(m.id)}${m.isNew ? ' <span class="k chg">new module</span>' : ''}${m.gone ? ' <span class="k chg o">removed</span>' : ''}</td><td>${m.files.filter(f => f.status).map(f => `<code>${esc(base(f.path))}</code>${f.lines_outside_names ? ` <span class="muted">(${outsideNames(f.lines_outside_names)})</span>` : ''}`).join(', ')}</td><td>${esc(counts(m.cnt))}</td><td class="num">${delta(m.add, m.del)}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<p class="muted">No source files changed: see the other files below.</p>'}
     <div class="cols" style="margin-top:8px">
@@ -455,7 +501,8 @@ function renderSummary(){
     ${tests.length ? `<h3>Tests</h3>${otherList(tests)}` : ''}
     ${docs.length ? `<h3>Docs</h3>${otherList(docs)}` : ''}
     ${rest.length ? `<h3>Other files</h3>${otherList(rest)}` : ''}`;
-  $('#startsteps')?.addEventListener('click', () => { stepAt = -1; step(1); });
+  $('#startsteps')?.addEventListener('click', () => go(0, -1));
+  for(const l of $('#prsum').querySelectorAll('a[data-file]')) l.addEventListener('click', e => { e.preventDefault(); go(+l.dataset.file, -1); });
 }
 
 // ---- the map of a track ----
@@ -527,7 +574,7 @@ function chips(map){
 function declRow(f, d){
   const commit = d.mark === 'removed' ? V.pr.base.id : f.commit;
   const path = d.mark === 'removed' && f.old_path ? f.old_path : f.path;
-  return `<li class="${d.owner ? 'mem' : ''}${d.mark ? ' ch-' + d.mark : ''}" data-line="${d.line}" data-ch="${d.mark || ''}" data-s="${esc((d.name + ' ' + (d.owner || '') + ' ' + d.doc).toLowerCase())}" data-t="${d.type ? 1 : 0}">${markBadge(d.mark)}<span class="k${d.type ? ' t' : ''}">${esc(KIND_SHORT[d.kind] || d.kind)}</span>${a(fileLink(path, d.line, commit), `${d.owner ? `<span class="muted">${esc(d.owner)}.</span>` : ''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc ? `<span class="d">${esc(d.doc)}</span>` : ''}</li>`;
+  return `<li class="${d.owner ? 'mem' : ''}${d.mark ? ' ch-' + d.mark : ''}" data-line="${d.line}" data-ch="${d.mark || ''}" data-s="${esc((d.name + ' ' + (d.owner || '') + ' ' + d.doc).toLowerCase())}" data-t="${d.type ? 1 : 0}">${markBadge(d.mark)}${d.mark && d.change === 'comments only' ? '<span class="k quiet">comments only</span>' : ''}<span class="k${d.type ? ' t' : ''}">${esc(KIND_SHORT[d.kind] || d.kind)}</span>${a(fileLink(path, d.line, commit), `${d.owner ? `<span class="muted">${esc(d.owner)}.</span>` : ''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc ? `<span class="d">${esc(d.doc)}</span>` : ''}${d.note ? `<div class="note small">${paras(d.note)}</div>` : ''}</li>`;
 }
 
 function renderDetail(){
@@ -556,7 +603,7 @@ function renderDetail(){
       <h3 style="margin-top:0">Files, types and functions</h3>
       <input class="filt" id="filt" type="search" placeholder="Filter this module" aria-label="Filter this module's names">
       <div style="display:flex;flex-wrap:wrap;gap:4px 20px"><label class="cb"><input type="checkbox" id="typesonly"> Types only</label>${onlyChanges ? `<label class="cb"><input type="checkbox" id="chgonly" checked> Only this PR's changes</label>` : ''}</div>
-      <div id="files">${m.files.map((f,i) => `<details class="file${f.status ? ' fchg' : ''}" data-i="${i}"${f.status && onlyChanges ? ' open' : ''}><summary>${a(fileLink(f.path, null, f.commit), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.status ? `<span class="h"><span class="k chg${f.status === 'changed' ? ' o' : ''}">${esc(STATUS_WORDS[f.status])}</span>${f.old_path ? `from <code>${esc(f.old_path)}</code> ` : ''}${delta(f.added, f.removed)}${f.lines_outside_names ? ` · ${outsideNames(f.lines_outside_names)}` : ''} · <a class="diff" data-p="${esc(f.path)}" href="${esc(V.pr.pr.url)}/files">see the diff</a></span>` : ''}${f.errors ? '<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>' : ''}${f.header ? `<span class="h">${esc(f.header)}</span>` : ''}</summary><ul class="decls">${f.decls.map(d => declRow(f, d)).join('')}</ul></details>`).join('')}</div>
+      <div id="files">${m.files.map((f,i) => `<details class="file${f.status ? ' fchg' : ''}" data-i="${i}"${f.status && onlyChanges ? ' open' : ''}><summary>${a(fileLink(f.path, null, f.commit), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.status ? `<span class="h"><span class="k chg${f.status === 'changed' ? ' o' : ''}">${esc(STATUS_WORDS[f.status])}</span>${changeBadge(f.change)} ${f.old_path ? `from <code>${esc(f.old_path)}</code> ` : ''}${delta(f.added, f.removed)}${f.lines_outside_names ? ` · ${outsideNames(f.lines_outside_names)}` : ''} · <a class="diff" data-p="${esc(f.path)}" href="${esc(V.pr.pr.url)}/files">see the diff</a></span>` : ''}${f.errors ? '<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>' : ''}${f.header ? `<span class="h">${esc(f.header)}</span>` : ''}</summary>${f.note?.text ? noteBox(f.note.text, f.note.stale) : ''}<ul class="decls">${f.decls.map(d => declRow(f, d)).join('')}</ul></details>`).join('')}</div>
     </div></div>`;
   for(const fa of el.querySelectorAll('summary a')) fa.addEventListener('click', e => e.stopPropagation());
   for(const d of el.querySelectorAll('a.diff')) diffAnchor(d.dataset.p).then(x => { d.href = `${V.pr.pr.url}/files#${x}`; }).catch(() => {});

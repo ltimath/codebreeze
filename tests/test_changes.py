@@ -1,7 +1,7 @@
 """The change set (design/07)."""
 
 from codebreeze.builder import build
-from codebreeze.changes import DependencyChange, FileStatus, Mark, change_set
+from codebreeze.changes import ChangeKind, DependencyChange, FileStatus, Mark, change_set
 from codebreeze.defaults import mirror_of, module_of
 from codebreeze.snapshot import Snapshot
 
@@ -114,3 +114,45 @@ def test_dependencies_and_modules_added_and_removed(repo):
     assert (cs.modules_added, cs.modules_removed) == (("t/core",), ("t/old",))
     # Only the import line changed in a.ts: its one name is untouched.
     assert [f.path for f in cs.files if f.names] == ["t/core/c.ts", "t/old/b.ts"]
+
+
+def kinds(file_change):
+    return [(n.decl.name, n.kind.value) for n in file_change.names]
+
+
+def test_a_comment_or_doc_change_is_comments_only(repo):
+    head = KT.replace("    return a + b", "    // the sum\n    return a + b").replace("/** Adds. */", "/** Adds two numbers. */")
+    cs = changes(repo, {"m/F.kt": KT}, {"m/F.kt": head})
+    [f] = cs.files
+    assert f.kind is ChangeKind.COMMENTS
+    assert kinds(f) == [("add", "comments only")]
+
+
+def test_a_code_change_is_code(repo):
+    head = KT.replace("fun untouched() = 1", "\nfun untouched() = 2")
+    cs = changes(repo, {"m/F.kt": KT}, {"m/F.kt": head})
+    assert cs.files[0].kind is ChangeKind.CODE
+    assert kinds(cs.files[0]) == [("untouched", "code")]
+
+
+def test_blank_lines_only_are_comments_only(repo):
+    cs = changes(repo, {"m/G.kt": KT}, {"m/G.kt": KT.replace("\n\n/** A box. */", "\n\n\n/** A box. */")})
+    assert cs.files[0].kind is ChangeKind.COMMENTS
+    assert cs.files[0].names == ()
+
+
+def test_deleting_a_line_of_code_is_code(repo):
+    cs = changes(repo, {"m/F.kt": KT}, {"m/F.kt": KT.replace("        println(y)\n", "")})
+    assert cs.files[0].kind is ChangeKind.CODE
+    assert kinds(cs.files[0]) == [("put", "code")]
+
+
+def test_replacing_code_with_a_comment_is_code(repo):
+    cs = changes(repo, {"m/F.kt": KT}, {"m/F.kt": KT.replace("        println(y)", "        // println(y)")})
+    assert kinds(cs.files[0]) == [("put", "code")]
+
+
+def test_a_pure_rename_has_no_kind(repo):
+    cs = changes(repo, {"m/Old.kt": KT}, {"m/New.kt": KT}, remove=("m/Old.kt",))
+    [f] = cs.files
+    assert (f.status, f.kind, f.names) == (FileStatus.RENAMED, None, ())

@@ -60,8 +60,8 @@ class Decl:
 @dataclass(frozen=True)
 class FileFacts:
     """One parsed file: its description, its public names in line order, its imports as written, the namespace it
-    declares (a Kotlin package; None where the language has none), whether the parser met syntax errors, and its
-    number of lines."""
+    declares (a Kotlin package; None where the language has none), whether the parser met syntax errors, its
+    number of lines, and its quiet lines: those holding nothing but comments or whitespace."""
 
     header: str
     decls: tuple[Decl, ...]
@@ -69,6 +69,7 @@ class FileFacts:
     namespace: str | None
     has_errors: bool
     lines: int
+    quiet_lines: frozenset[int]
 
 
 def text_of(node: Node) -> str:
@@ -116,6 +117,28 @@ def signature(node: Node, body: Node | None) -> str:
     src = node.text[: end - node.start_byte].decode("utf-8", errors="replace")
     sig = re.sub(r"\s+", " ", src).strip().rstrip("={").strip()
     return sig[:SIGNATURE_MAX] + "…" if len(sig) > SIGNATURE_MAX else sig
+
+
+def quiet_lines(root: Node, source: bytes) -> frozenset[int]:
+    """The lines (from 1) holding nothing but comments or whitespace: a change to them changes no code."""
+    spans: dict[int, list[tuple[int, int]]] = {}
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if "comment" in node.type:
+            (r1, c1), (r2, c2) = node.start_point, node.end_point
+            for row in range(r1, r2 + 1):
+                spans.setdefault(row, []).append((c1 if row == r1 else 0, c2 if row == r2 else 1 << 30))
+        else:
+            stack.extend(node.children)
+    quiet = set()
+    for row, line in enumerate(source.split(b"\n")):
+        rest = bytearray(line)
+        for start, end in spans.get(row, ()):
+            rest[start:end] = b" " * (min(end, len(rest)) - start)
+        if not rest.strip():
+            quiet.add(row + 1)
+    return frozenset(quiet)
 
 
 def leading_comment(root: Node) -> str:
