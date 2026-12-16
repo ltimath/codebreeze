@@ -14,11 +14,13 @@ from dataclasses import dataclass
 
 from . import site
 from .builder import Graph, build
-from .changes import change_set
+from .changes import Mark, change_set
 from .config import LAYER_FOLDER, SETTINGS, Layer, MapConfig, Source, apply, module_rule, read_layer
 from .defaults import default_config, mirror_of, module_of
 from .host import HostError, PullRequest, links_for, pull_request
+from .links import Link, name_links
 from .notes import ReviewNotes, checked, notes_file, read_notes
+from .parsers import NameRef
 from .snapshot import Snapshot, SnapshotError, SnapshotFailure
 
 # Where the implied layer and the review notes are kept in the output.
@@ -67,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     for problem in [*drawn.problems, *(p for d in drawn_prs for p in d.problems)]:
         print(f"codebreeze: warning: {problem}", file=sys.stderr)
     graph, config = drawn.graph, drawn.config
-    site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name, tuple(pr_maps))
+    site.write(args.out, snapshot.commit, graph, config, drawn.links, links, args.repo.resolve().name, tuple(pr_maps))
     # Kept with the page, so the next run can reuse them: the implied layer while its docs are unchanged, the notes
     # for files that haven't changed since they were written.
     for folder, copy in ((args.implied, IMPLIED_COPY), (args.notes, NOTES_COPY)):
@@ -85,11 +87,12 @@ def main(argv: list[str] | None = None) -> int:
 
 @dataclass(frozen=True)
 class Drawn:
-    """One commit's map: its graph, its configuration with every layer laid over the defaults, and what a layer
-    stated that the map had no place for."""
+    """One commit's map: its graph, its configuration with every layer laid over the defaults, the links between its
+    names, and what a layer stated that the map had no place for."""
 
     graph: Graph
     config: MapConfig
+    links: tuple[Link, ...]
     problems: tuple[str, ...]
 
 
@@ -107,7 +110,7 @@ def draw(snapshot: Snapshot, implied: dict[str, str] | None) -> Drawn:
     for layer in layers:
         applied = apply(config, layer, snapshot.paths)
         config, problems = applied.config, problems + list(applied.problems)
-    return Drawn(graph, config, tuple(problems))
+    return Drawn(graph, config, name_links(graph, snapshot), tuple(problems))
 
 
 @dataclass(frozen=True)
@@ -130,7 +133,15 @@ def pr_map(repo: Path, remote: str, pr: PullRequest, implied: dict[str, str] | N
     notes = read_notes(notes_path.read_text(encoding="utf-8")) if notes_path and notes_path.is_file() else None
     problems = tuple(checked(notes, changes)) if notes else ()
     stale = _changed_since(repo, remote, notes, pr) if notes else frozenset()
-    return DrawnPr(site.PullRequestMap(pr, changes, head_drawn.config, notes, stale), problems)
+    # Who uses each changed name: at the head, or at the base for a removed one (it no longer exists at the head).
+    reach: dict[NameRef, list[Link]] = {}
+    for f in changes.files:
+        for n in f.names:
+            removed = n.mark is Mark.REMOVED
+            ref = NameRef(f.old_path or f.path if removed else f.path, n.decl.owner, n.decl.name)
+            reach[ref] = [link for link in (base_drawn if removed else head_drawn).links if link.target == ref]
+    return DrawnPr(site.PullRequestMap(pr, changes, head_drawn.config, notes, stale,
+                                       {ref: tuple(ls) for ref, ls in reach.items()}), problems)
 
 
 def _changed_since(repo: Path, remote: str, notes: ReviewNotes, pr: PullRequest) -> frozenset[str]:

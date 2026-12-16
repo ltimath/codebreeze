@@ -11,7 +11,9 @@ from dataclasses import dataclass
 import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
-from .facts import Decl, DeclKind, FileFacts, doc_before, file_header, leading_comment, quiet_lines, signature, text_of
+from .facts import (UNKNOWN_QUALIFIER, Binding, Decl, DeclKind, FileFacts, NameRef, Typed, Use, doc_before, file_header,
+                    leading_comment,
+                    quiet_lines, signature, text_of)
 from .project import Project
 
 _TS = Language(tree_sitter_typescript.language_typescript())
@@ -48,21 +50,142 @@ def parse(path: str, text: str) -> FileFacts:
     encoded = text.encode("utf-8")
     root = Parser(language).parse(encoded).root_node
     imports: list[str] = []
+    bindings: list[Binding] = []
+    reexports: list[Binding] = []
     decls: list[Decl] = []
     for node in root.children:
         source = node.child_by_field_name("source")
         if node.type == "import_statement" and source is not None:
             imports.append(_string(source))
+            bindings += _import_bindings(node, _string(source))
         elif node.type == "export_statement":
             if source is not None:
                 imports.append(_string(source))
+                reexports += _reexports(node, _string(source))
             declaration = node.child_by_field_name("declaration")
             if declaration is not None:
                 decls.extend(_decls(declaration, doc_before(node)))
     stem = posixpath.basename(path).split(".")[0]
     ordered = tuple(decls)
     return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), None, root.has_error,
-                     len(text.splitlines()), quiet_lines(root, encoded))
+                     len(text.splitlines()), quiet_lines(root, encoded), tuple(bindings), tuple(reexports),
+                     tuple(_uses(root)), tuple(_typed(root)))
+
+
+_TYPED = frozenset({"required_parameter", "optional_parameter", "public_field_definition", "variable_declarator"})
+
+
+def _typed(root: Node) -> list[Typed]:
+    """Parameters, fields and variables written with their type."""
+    out = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        if node.type not in _TYPED:
+            continue
+        name = node.child_by_field_name("pattern") or node.child_by_field_name("name")
+        annotation = node.child_by_field_name("type")
+        kind = _type_name(annotation.children[-1]) if annotation is not None and annotation.children else None
+        if name is not None and name.type in ("identifier", "property_identifier") and kind is not None:
+            out.append(Typed(text_of(name), kind))
+    return out
+
+
+def _type_name(node: Node) -> str | None:
+    """A written type's name: `ApiClient`, `Map` for `Map<K, V>`, `Shape` for `ns.Shape`; None for anything else."""
+    match node.type:
+        case "type_identifier":
+            return text_of(node)
+        case "generic_type":
+            name = node.child_by_field_name("name")
+            return _type_name(name) if name is not None else None
+        case "nested_type_identifier":
+            return text_of(node.children[-1])
+        case _:
+            return None
+
+
+def _import_bindings(node: Node, source: str) -> list[Binding]:
+    """What an import binds: `{ a, b as c }`, `* as ns` (the whole module) and a default import."""
+    out = []
+    clause = next((c for c in node.children if c.type == "import_clause"), None)
+    if clause is None:
+        return out
+    for part in clause.children:
+        match part.type:
+            case "identifier":
+                out.append(Binding(text_of(part), "default", source))
+            case "namespace_import":
+                name = next((c for c in part.children if c.type == "identifier"), None)
+                if name is not None:
+                    out.append(Binding(text_of(name), "*", source))
+            case "named_imports":
+                for spec in part.children:
+                    if spec.type == "import_specifier":
+                        name, alias = spec.child_by_field_name("name"), spec.child_by_field_name("alias")
+                        out.append(Binding(text_of(alias or name), text_of(name), source))
+    return out
+
+
+def _reexports(node: Node, source: str) -> list[Binding]:
+    """What `export … from` sends on: `*` (everything), or `{ a, b as c }` (c names b of the source)."""
+    clause = next((c for c in node.children if c.type == "export_clause"), None)
+    if clause is None:
+        return [Binding("*", "*", source)]
+    out = []
+    for spec in clause.children:
+        if spec.type == "export_specifier":
+            name, alias = spec.child_by_field_name("name"), spec.child_by_field_name("alias")
+            out.append(Binding(text_of(alias or name), text_of(name), source))
+    return out
+
+
+_NAMES = frozenset({"identifier", "type_identifier", "shorthand_property_identifier"})
+
+
+def _qualifier(obj: Node | None) -> str:
+    """What a property is reached through: a plain name, `this`, or `this.<field>` (the field's name)."""
+    if obj is None:
+        return UNKNOWN_QUALIFIER
+    if obj.type in ("identifier", "this"):
+        return text_of(obj)
+    if obj.type == "member_expression":
+        inner, prop = obj.child_by_field_name("object"), obj.child_by_field_name("property")
+        if inner is not None and inner.type == "this" and prop is not None:
+            return text_of(prop)
+    return UNKNOWN_QUALIFIER
+_NOT_CODE = frozenset({"import_statement", "export_clause", "comment"})
+
+
+def _uses(root: Node) -> list[Use]:
+    """Every use of a name outside imports and re-exports: identifiers and type names that aren't what a declaration,
+    parameter or binding names, and properties reached through a dot, qualified by what's before it."""
+    out = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type in _NOT_CODE:
+            continue
+        stack.extend(node.children)
+        parent = node.parent
+        if parent is None:
+            continue
+        if node.type == "property_identifier":
+            if parent.type == "member_expression" and parent.child_by_field_name("property") == node:
+                obj = parent.child_by_field_name("object")
+                qualifier = _qualifier(obj)
+                out.append(Use(text_of(node), qualifier, node.start_point.row + 1))
+            continue
+        if node.type not in _NAMES:
+            continue
+        if parent.type == "nested_type_identifier" and node.prev_sibling is not None:
+            out.append(Use(text_of(node), text_of(parent.children[0]), node.start_point.row + 1))
+            continue
+        if parent.child_by_field_name("name") == node or parent.child_by_field_name("pattern") == node:
+            continue  # the name a declaration, parameter or binding introduces
+        out.append(Use(text_of(node), None, node.start_point.row + 1))
+    return sorted(out, key=lambda u: (u.line, u.name))
 
 
 def _decls(node: Node, doc: str) -> list[Decl]:
@@ -104,6 +227,70 @@ class _Package:
 
     folder: str
     entry: str | None
+
+
+def linker(facts: Mapping[str, FileFacts], project: Project) -> Callable[[str, Use], NameRef | None]:
+    """Turns a use of a name in a TypeScript file into the exported name it names, by name (design/13): the file's own
+    exported names; its imports (named, aliased, default by the importing name, and `* as ns` with `ns.name`),
+    followed through re-exports (`export * from`, `export { a as b } from`); and `name.member` for a project name (the
+    name itself, as class and enum members aren't listed). Anything else, a library's name included, names nothing."""
+    resolve = resolver(facts, project)
+    exported = {path: {d.name for d in f.decls} for path, f in facts.items()}
+
+    def find(path: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()) -> NameRef | None:
+        """`name` as exported by `path`, through its re-exports."""
+        if (path, name) in seen or path not in facts:
+            return None
+        if name in exported[path]:
+            return NameRef(path, None, name)
+        seen = seen | {(path, name)}
+        for b in facts[path].reexports:
+            if b.local in (name, "*"):
+                for target in sorted(resolve(b.source, path)):
+                    found = find(target, name if b.local == "*" else b.imported, seen)
+                    if found is not None:
+                        return found
+        return None
+
+    scopes: dict[str, tuple[dict[str, NameRef], dict[str, str]]] = {}
+    typed_names: dict[str, dict[str, str]] = {}
+
+    def types(path: str) -> dict[str, str]:
+        """The file's values by name, to the name of the type the code writes for them."""
+        if path not in typed_names:
+            typed_names[path] = {t.name: t.type for t in facts[path].typed}
+        return typed_names[path]
+
+    def scope(path: str) -> tuple[dict[str, NameRef], dict[str, str]]:
+        """The names a file can use, and its namespace imports (`* as ns`) by name, each to its module's file."""
+        if path not in scopes:
+            names: dict[str, NameRef] = {}
+            modules: dict[str, str] = {}
+            for b in facts[path].bindings:
+                targets = sorted(resolve(b.source, path))
+                if not targets:
+                    continue
+                if b.imported == "*":
+                    modules[b.local] = targets[0]
+                else:
+                    found = find(targets[0], b.local if b.imported == "default" else b.imported)
+                    if found is not None:
+                        names[b.local] = found
+            names.update({d.name: NameRef(path, None, d.name) for d in facts[path].decls})
+            scopes[path] = (names, modules)
+        return scopes[path]
+
+    def link(path: str, use: Use) -> NameRef | None:
+        names, modules = scope(path)
+        if use.qualifier is None:
+            return names.get(use.name)
+        if use.qualifier in modules:
+            return find(modules[use.qualifier], use.name)
+        typed = types(path)
+        # A value written with its type stands for the type: class members aren't listed, so the type is the link.
+        return names.get(typed.get(use.qualifier, use.qualifier)) if use.qualifier != UNKNOWN_QUALIFIER else None
+
+    return link
 
 
 def resolver(_facts: Mapping[str, FileFacts], project: Project) -> Callable[[str, str], frozenset[str]]:

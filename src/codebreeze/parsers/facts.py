@@ -57,11 +57,65 @@ class Decl:
     last_line: int
 
 
+# A use through something that isn't a plain name (`a.b().c`, `items[0].c`): its qualifier can't name a type.
+UNKNOWN_QUALIFIER = "?"
+
+
+@dataclass(frozen=True)
+class Use:
+    """A place the file uses a name: the name, what it is reached through (`Mark` in `Mark.NEW`; None for a plain
+    name; `UNKNOWN_QUALIFIER` for anything but a plain name), and its line."""
+
+    name: str
+    qualifier: str | None
+    line: int
+
+
+@dataclass(frozen=True)
+class Binding:
+    """A name an import brings in (or a re-export sends out): the name used in the file, the name it has where it
+    comes from (`*` for a whole module or package, `default` for a default export), and where it comes from as the
+    language writes it (a Kotlin package or qualified name, a TypeScript module specifier)."""
+
+    local: str
+    imported: str
+    source: str
+
+
+@dataclass(frozen=True)
+class Typed:
+    """A value whose type the code writes down (`plc: Plc`): its name, and the type's name without its arguments or
+    `?` (`List` for `List<Int>`)."""
+
+    name: str
+    type: str
+
+
+@dataclass(frozen=True)
+class NameRef:
+    """A public name of the project: its file, the type it belongs to (None at the top level), and its name."""
+
+    path: str
+    owner: str | None
+    name: str
+
+
+def enclosing(decls: tuple[Decl, ...], line: int, path: str) -> NameRef | None:
+    """The innermost public name whose declaration holds `line`; None when the line is in none (imports, private code
+    at the top level)."""
+    holding = [d for d in decls if d.first_line <= line <= d.last_line]
+    if not holding:
+        return None
+    inner = min(holding, key=lambda d: (d.last_line - d.first_line, d.owner is None))
+    return NameRef(path, inner.owner, inner.name)
+
+
 @dataclass(frozen=True)
 class FileFacts:
     """One parsed file: its description, its public names in line order, its imports as written, the namespace it
     declares (a Kotlin package; None where the language has none), whether the parser met syntax errors, its
-    number of lines, and its quiet lines: those holding nothing but comments or whitespace."""
+    number of lines, its quiet lines (holding nothing but comments or whitespace), the names its imports bring in, the
+    names it re-exports (TypeScript), every use of a name, and the values whose type it writes down."""
 
     header: str
     decls: tuple[Decl, ...]
@@ -70,6 +124,10 @@ class FileFacts:
     has_errors: bool
     lines: int
     quiet_lines: frozenset[int]
+    bindings: tuple[Binding, ...]
+    reexports: tuple[Binding, ...]
+    uses: tuple[Use, ...]
+    typed: tuple[Typed, ...]
 
 
 def text_of(node: Node) -> str:
