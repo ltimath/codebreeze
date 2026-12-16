@@ -10,6 +10,19 @@ Status: built · Covers: architecture section 6, "Getting around a PR's changes"
   - the overall note on the PR's summary, and the first sentence of each file's note in "Files, in review order";
   - the full note under each file and name.
 
+## Order, and the path on the map
+
+Owner, 16 Dec, after trying it.
+- **Order toggle** in the step bar, remembered in the browser:
+  - **top-down**, callers first: by track, then column left to right (the track's layers), then row, then path;
+  - **bottom-up**, definitions first: the columns right to left;
+  - **as the notes tell it**, only when the PR has notes: in the order the notes list the files, with files they skip after, top-down.
+- **The path of the changes on the map:** in a PR view the only lines drawn are the PR's own:
+  - the imports between touched modules, bold in the change colour, under the boxes;
+  - new dependencies, and removed ones dashed.
+
+  Each touched module is tinted and carries its number in the review order. The module of the current step is filled. Untouched modules fade further, and a touched one never fades. A selected module's uses and used-by still show as outlines.
+
 ## How it's built
 
 - **Quiet lines:** each parser records the lines holding nothing but comments or whitespace, from tree-sitter's comment nodes. A line with code and a trailing comment is code.

@@ -141,6 +141,15 @@ ol.files{padding-left:1.6em;margin:8px 0}ol.files li{padding:6px 0;border-bottom
 .fnote{color:var(--mute);font-size:14.5px;margin-top:2px}
 #stepbar .steps{flex-wrap:wrap}
 #fileat,#stepat{min-width:0}
+.edge.path{stroke:var(--chg);stroke-opacity:.9;stroke-width:3}
+.prmode .node.chg rect.box{fill:color-mix(in srgb,var(--chg) 10%,var(--bg))}
+.prmode .node.cur rect.box{fill:var(--chg);stroke:var(--chg)}
+.prmode .node.cur text,.prmode .node.cur text.n{fill:#fff}
+.prmode .node.dim text{opacity:.55}
+.prmode .node.dim rect.box{stroke-opacity:.25}
+.node circle.ord{fill:var(--chg)}.node.cur circle.ord{fill:#fff}
+.node text.ordn{fill:#fff;font-size:11.5px;font-weight:700}.node.cur text.ordn{fill:var(--chg)}
+.pick.order select{border-color:var(--chg);font-size:14px;min-height:40px;max-width:260px}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -159,6 +168,7 @@ ol.files{padding-left:1.6em;margin:8px 0}ol.files li{padding:6px 0;border-bottom
 </header>
 <div id="stepbar" hidden><div class="wrap">
   <a id="prlink" href="#"></a>
+  <label class="pick order"><span class="vh">Review order</span><select id="order" aria-label="Review order"></select></label>
   <span class="steps"><button type="button" id="pfile" aria-label="Previous file (p)">◀ File</button><span id="fileat" aria-live="polite"></span><button type="button" id="nfile" aria-label="Next file (n)">File ▶</button></span>
   <span class="steps"><button type="button" id="prev" aria-label="Previous change (k)">◀ Change</button><span id="stepat" aria-live="polite"></span><button type="button" id="next" aria-label="Next change (j)">Change ▶</button></span>
 </div></div>
@@ -190,7 +200,7 @@ const KIND_SHORT = {'class':'class','data class':'data','sealed class':'sealed',
 const SOURCE_WORDS = {code:'from the code', docs:"from the project's docs", stated:'stated'};
 const STATUS_WORDS = {added:'new file', changed:'changed', removed:'removed', renamed:'renamed'};
 const HINT_MAIN = 'Pick a module. Solid outlines are what it uses, dashed ones what uses it. Modules that depend on nothing in this track are on the right. The mint bar shows a module\'s size in lines.';
-const HINT_PR = 'Modules this PR touches have an orange outline and their +/− lines; the others fade. New dependencies are drawn in orange, removed ones dashed. Step through every change with Next and Previous, or the j and k keys.';
+const HINT_PR = 'Modules this PR touches are tinted, with their place in the review order and their +/− lines; the module you are on is filled. Orange lines are the imports between touched modules, the path the change runs through; new dependencies are orange too, removed ones dashed. n / p step through files, j / k through changes.';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = s => document.querySelector(s);
 const base = p => p.split('/').pop();
@@ -230,16 +240,42 @@ function buildView(pr){
   // The PR's changed files in review order (track, module by column and row, file), each with its changed names;
   // review notes are attached to the files and names they describe.
   const files = [];
-  if(pr) for(const t of tracks){
-    const ms = Object.values(M).filter(m => m.track === t.id && m.touched).sort((x,y) => x.column - y.column || x.row - y.row);
-    for(const m of ms) for(const f of m.files.filter(f => f.status)){
+  if(pr) tracks.forEach((t, ti) => {
+    for(const m of Object.values(M).filter(m => m.track === t.id && m.touched)) for(const f of m.files.filter(f => f.status)){
       const note = pr.notes?.files[f.path];
       f.note = note || null;
       for(const d of f.decls) d.note = (d.mark && (note?.names[d.owner ? d.owner + '.' + d.name : d.name] ?? note?.names[d.name])) || null;
-      files.push({module: m.id, path: f.path, file: f, names: f.decls.filter(d => d.mark)});
+      files.push({module: m.id, path: f.path, file: f, names: f.decls.filter(d => d.mark), track: ti, column: m.column, row: m.row});
     }
+  });
+  const view = {M, T, tracks, edges, out, inc, files, pr};
+  orderFiles(view);
+  return view;
+}
+
+// ---- the order a PR's files are reviewed in ----
+const ORDERS = {top: 'Top-down: callers first', bottom: 'Bottom-up: definitions first', notes: 'As the notes tell it'};
+const ORDER_KEY = 'codebreeze.order';
+let order = (() => { try { return localStorage.getItem(ORDER_KEY) || 'top'; } catch(e) { return 'top'; } })();
+function orderFiles(view){
+  const byPlace = dir => (x, y) => x.track - y.track || dir * (x.column - y.column) || x.row - y.row || x.path.localeCompare(y.path);
+  const noted = view.pr?.notes ? Object.keys(view.pr.notes.files) : [];
+  const mode = order === 'notes' && !noted.length ? 'top' : order;
+  view.files.sort(byPlace(mode === 'bottom' ? -1 : 1));
+  if(mode === 'notes'){
+    const place = p => { const i = noted.indexOf(p); return i < 0 ? noted.length : i; };
+    view.files.sort((x, y) => place(x.path) - place(y.path));  // stable: files the notes skip keep the top-down order
   }
-  return {M, T, tracks, edges, out, inc, files, pr};
+  view.moduleOrder = {};
+  view.files.forEach((f, i) => { view.moduleOrder[f.module] ??= i + 1; });
+}
+function setOrder(value){
+  order = value;
+  try { localStorage.setItem(ORDER_KEY, value); } catch(e) {}
+  const current = V.files[at.file]?.path;
+  orderFiles(V);
+  if(current) at = {file: V.files.findIndex(f => f.path === current), name: at.name};
+  route();
 }
 
 const H = x => '#' + (prN ? `p${prN}` + (x ? '-' : '') : '') + (x || '');
@@ -423,6 +459,8 @@ function renderStepbar(){
   if(prN === null) return;
   $('#prlink').href = H('');
   $('#prlink').textContent = `#${prN} ${V.pr.pr.title}`;
+  const hasNotes = !!(V.pr.notes && Object.keys(V.pr.notes.files).length);
+  $('#order').innerHTML = Object.entries(ORDERS).filter(([k]) => k !== 'notes' || hasNotes).map(([k, w]) => `<option value="${k}"${k === order || (k === 'top' && order === 'notes' && !hasNotes) ? ' selected' : ''}>${esc(w)}</option>`).join('');
   const n = V.files.length, f = V.files[at.file];
   $('#fileat').innerHTML = !n ? 'no source changes' : !f ? `${n} file${n > 1 ? 's' : ''}` :
     `file ${at.file + 1} of ${n} · <code>${esc(base(f.path))}</code>${changeBadge(f.file.change)}`;
@@ -457,6 +495,7 @@ function stepChange(by){
     if(file > 0){ const k = V.files[file - 1].names.length; return go(file - 1, k - 1); }
   }
 }
+$('#order').addEventListener('change', e => setOrder(e.target.value));
 $('#nfile').addEventListener('click', () => stepFile(1));
 $('#pfile').addEventListener('click', () => stepFile(-1));
 $('#next').addEventListener('click', () => stepChange(1));
@@ -490,7 +529,7 @@ function renderSummary(){
     </div>
     ${pr.notes?.summary ? `<div class="note"><b>Review notes</b>${paras(pr.notes.summary)}</div>` : `<p class="muted">No review notes for this PR. An agent that reviewed or wrote it can add them (the codebreeze skill, "review notes").</p>`}
     ${V.files.length ? `<p><button type="button" class="go" id="startsteps">Start with the first file ▶</button></p>` : ''}
-    <h3>Files, in review order</h3>
+    <h3>Files, in review order <span class="muted" style="font-weight:500;font-size:15px">(${esc(ORDERS[order === 'notes' && !pr.notes ? 'top' : order].toLowerCase())}; change it in the bar above)</span></h3>
     ${V.files.length ? `<ol class="files">${V.files.map((f,i) => `<li><a href="${modHash(f.module)}" data-file="${i}"><code>${esc(f.path.split('/').slice(-2).join('/'))}</code></a> <span class="muted">${esc(M[f.module].label)} · ${esc(STATUS_WORDS[f.file.status])}, ${delta(f.file.added, f.file.removed)}</span>${changeBadge(f.file.change)}${f.names.length ? ` <span class="muted">· ${f.names.length} name${f.names.length > 1 ? 's' : ''}</span>` : ''}${f.file.note?.text ? `<div class="fnote">${esc(firstSentence(f.file.note.text))}</div>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No source files changed.</p>'}
     <h3>Modules touched</h3>
     ${byTrack.map(([t,l]) => `<p class="muted" style="margin:14px 0 6px">${esc(t.name)} · <a href="${trackHash(t.id)}">open its map</a></p><div class="scroll"><table class="stack"><thead><tr><th>Module</th><th>Files</th><th>Public names</th><th class="num">Lines</th></tr></thead><tbody>${l.map(m => `<tr><td>${label(m.id)}${m.isNew ? ' <span class="k chg">new module</span>' : ''}${m.gone ? ' <span class="k chg o">removed</span>' : ''}</td><td>${m.files.filter(f => f.status).map(f => `<code>${esc(base(f.path))}</code>${f.lines_outside_names ? ` <span class="muted">(${outsideNames(f.lines_outside_names)})</span>` : ''}`).join(', ')}</td><td>${esc(counts(m.cnt))}</td><td class="num">${delta(m.add, m.del)}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<p class="muted">No source files changed: see the other files below.</p>'}
@@ -534,14 +573,17 @@ function drawGraph(){
     if(B.x > A.x){ x1 = A.x+A.w; x2 = B.x; c1 = x1+(x2-x1)/2; }
     else if(B.x < A.x){ x1 = A.x; x2 = B.x+B.w; c1 = x1-(x1-x2)/2; }
     else { x1 = A.x+A.w; x2 = B.x+B.w; c1 = x1+40; }
-    const mk = cls.includes('add') || cls.includes('gone') ? 'gc' : cls ? 'ga' : '';
+    const mk = cls.includes('add') || cls.includes('gone') || cls.includes('path') ? 'gc' : cls ? 'ga' : '';
     return `<path class="edge ${cls}" d="M${x1} ${y1}C${c1} ${y1} ${c1} ${y2} ${x2} ${y2}"${mk ? ` marker-end="url(#${mk})"` : ''}><title>${esc(V.M[e.s].label)} → ${esc(V.M[e.t].label)}: ${e.n} import${e.n > 1 ? 's' : ''}${e.added ? ' (new in this PR)' : e.gone ? ' (removed by this PR)' : ''}</title></path>`;
   };
-  let edges = '', marked = '';
+  // In a PR view the lines are the PR's: its path (imports between touched modules), and its new and removed
+  // dependencies; a selected module's uses and used-by show as outlines only. Lines run under the boxes.
+  let edges = '';
   for(const e of V.edges){
     if(!pos[e.s] || !pos[e.t]) continue;
-    if(e.added) marked += draw(e, 'add');
-    else if(e.gone) marked += draw(e, 'gone');
+    if(e.added) edges += draw(e, 'add');
+    else if(e.gone) edges += draw(e, 'gone');
+    else if(prm){ if(V.M[e.s].touched && V.M[e.t].touched) edges += draw(e, 'path'); }
     else if(!sel) edges += draw(e, '');
     else if(e.s === sel) edges += draw(e, 'out');
     else if(e.t === sel) edges += draw(e, 'in');
@@ -549,8 +591,9 @@ function drawGraph(){
   const heads = Array.from({length:ncol}, (_,i) => i < ncolOwn ? (t.columns[i] || '') : 'From other tracks').map((c,i) => c ? `<text class="colh" x="${i*(cw+gap)}" y="22">${esc(c)}</text>` : '').join('');
   const nodes = Object.keys(pos).map(id => {
     const p = pos[id], m = V.M[id];
-    let cls = 'node' + (m.track !== track ? ' ext' : '') + (prm && m.touched ? ' chg' : '');
-    if(sel) cls += id === sel ? ' sel' : rel.out[id] ? ' out' : rel.inc[id] ? ' in' : ' dim';
+    const current = prm && V.files[at.file]?.module === id;
+    let cls = 'node' + (m.track !== track ? ' ext' : '') + (prm && m.touched ? ' chg' : '') + (current ? ' cur' : '');
+    if(sel) cls += id === sel ? ' sel' : rel.out[id] ? ' out' : rel.inc[id] ? ' in' : prm && m.touched ? '' : ' dim';
     else if(prm && !m.touched) cls += ' dim';
     const tail = prm && m.touched ? `+${m.add} −${m.del}` : sel && id !== sel && (rel.out[id] || rel.inc[id]) ? `${rel.out[id] || rel.inc[id]}×` : '';
     const label = m.track !== track ? `${V.T[m.track].name}: ${m.label}` : m.label;
@@ -559,9 +602,10 @@ function drawGraph(){
     return `<g class="${cls}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(label)}"><title>${esc(label)}: ${m.files.length} files, ${m.lines} lines${prm && m.touched ? `; this PR: +${m.add} −${m.del}, ${counts(m.cnt)}` : ''}</title>
       <rect class="box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="7"/>
       <rect class="size" x="${p.x+1}" y="${p.y+p.h-5}" width="${Math.max(3,(p.w-2)*Math.min(1,m.lines/maxL))}" height="4" rx="2"/>
-      <text x="${p.x+10}" y="${p.y+22}">${esc(shownLabel)}</text><text class="n" x="${p.x+p.w-8}" y="${p.y+22}" text-anchor="end">${esc(tail)}</text></g>`;
+      ${prm && V.moduleOrder[id] ? `<circle class="ord" cx="${p.x+15}" cy="${p.y+17}" r="10"/><text class="ordn" x="${p.x+15}" y="${p.y+21}" text-anchor="middle">${V.moduleOrder[id]}</text>` : ''}
+      <text x="${p.x + (prm && V.moduleOrder[id] ? 32 : 10)}" y="${p.y+22}">${esc(shownLabel)}</text><text class="n" x="${p.x+p.w-8}" y="${p.y+22}" text-anchor="end">${esc(tail)}</text></g>`;
   }).join('');
-  svg.innerHTML = `<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="gc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--chg)"/></marker></defs>${heads}${edges}${nodes}${marked}`;
+  svg.innerHTML = `<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker><marker id="gc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--chg)"/></marker></defs>${heads}${edges}${nodes}`;
 }
 
 function chips(map){
