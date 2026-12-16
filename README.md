@@ -6,7 +6,7 @@ codebreeze draws a code base as a map of modules, their dependencies and their p
 
 Status: v1. See `design/00-architecture.md`. It draws a commit's map, with pull requests laid over it and the architecture stated in a project's docs or `codebreeze/` folder. Links between names (used by / uses, and the reach of a PR's change) and code smells come next.
 
-v1's limits: Kotlin and TypeScript only; GitHub only; links between modules only, not yet between names; the page needs a web server.
+v1's limits: Kotlin and TypeScript only; GitHub only; links between names are found by name and written types, so calls through an untyped value or a function passed as a value are missed; the page needs a web server.
 
 ## Use
 
