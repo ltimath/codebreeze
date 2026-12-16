@@ -157,3 +157,4 @@ def test_run_draws_with_the_repository_layer_and_an_implied_one(repo, tmp_path, 
     assert data["tracks"][0]["columns"] == ["Entry", "Core"]
     assert data["dependencies"] == [["t/wiring", "t/src", 1]]
     assert data["diagram"] == {"text": "", "source": "code", "origin": ""}
+    assert (tmp_path / "out" / "implied" / "t.md").read_text().startswith("## Module: t/wiring")

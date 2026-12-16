@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import enum
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,8 @@ from .defaults import default_config, mirror_of, module_of
 from .host import HostError, PullRequest, links_for, pull_request
 from .snapshot import Snapshot, SnapshotError, SnapshotFailure
 
+# Where the implied layer is kept in the output.
+IMPLIED_COPY = "implied"
 # How much history a fetch brings: one commit is enough to draw it.
 FETCH_DEPTH = 1
 # How deep to fetch a PR's history, step by step, until where it left the main branch is found.
@@ -60,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"codebreeze: warning: {problem}", file=sys.stderr)
     graph, config = drawn.graph, drawn.config
     site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name, tuple(pr_maps))
+    if args.implied:
+        # Kept with the page, so the next run can reuse it while the docs it came from are unchanged.
+        shutil.copytree(args.implied, args.out / IMPLIED_COPY, dirs_exist_ok=True)
     files = sum(len(m.files) for m in graph.modules.values())
     print(f"codebreeze: {snapshot.commit.id[:7]}: {len(graph.modules)} modules, {files} files, "
           f"{len(graph.dependencies)} dependencies → {args.out / site.PAGE}")
