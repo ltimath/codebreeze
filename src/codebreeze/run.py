@@ -18,10 +18,12 @@ from .changes import change_set
 from .config import LAYER_FOLDER, SETTINGS, Layer, MapConfig, Source, apply, module_rule, read_layer
 from .defaults import default_config, mirror_of, module_of
 from .host import HostError, PullRequest, links_for, pull_request
+from .notes import ReviewNotes, checked, notes_file, read_notes
 from .snapshot import Snapshot, SnapshotError, SnapshotFailure
 
-# Where the implied layer is kept in the output.
+# Where the implied layer and the review notes are kept in the output.
 IMPLIED_COPY = "implied"
+NOTES_COPY = "notes"
 # How much history a fetch brings: one commit is enough to draw it.
 FETCH_DEPTH = 1
 # How deep to fetch a PR's history, step by step, until where it left the main branch is found.
@@ -47,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="a PR to lay over the map (repeat for more); needs the GitHub command line, gh")
     parser.add_argument("--implied", type=Path, metavar="DIR",
                         help="a folder holding the implied layer, drafted from the project's docs (design/10)")
+    parser.add_argument("--notes", type=Path, metavar="DIR",
+                        help="a folder holding review notes, pr-<N>.md for PR N (design/12)")
     args = parser.parse_args(argv)
     links = links_for(_git(args.repo, "remote", "get-url", args.remote) or "")
     implied = _folder_files(args.implied) if args.implied else None
@@ -55,17 +59,20 @@ def main(argv: list[str] | None = None) -> int:
         prs = [pull_request(links, n) for n in args.pr]
         with snapshot:
             drawn = draw(snapshot, implied)
-            pr_maps = [pr_map(args.repo, args.remote, pr, implied) for pr in prs]
+            drawn_prs = [pr_map(args.repo, args.remote, pr, implied, args.notes) for pr in prs]
+            pr_maps = [d.map for d in drawn_prs]
     except (SnapshotError, HostError) as e:
         print(f"codebreeze: {e}", file=sys.stderr)
         return Exit.FAILED
-    for problem in drawn.problems:
+    for problem in [*drawn.problems, *(p for d in drawn_prs for p in d.problems)]:
         print(f"codebreeze: warning: {problem}", file=sys.stderr)
     graph, config = drawn.graph, drawn.config
     site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name, tuple(pr_maps))
-    if args.implied:
-        # Kept with the page, so the next run can reuse it while the docs it came from are unchanged.
-        shutil.copytree(args.implied, args.out / IMPLIED_COPY, dirs_exist_ok=True)
+    # Kept with the page, so the next run can reuse them: the implied layer while its docs are unchanged, the notes
+    # for files that haven't changed since they were written.
+    for folder, copy in ((args.implied, IMPLIED_COPY), (args.notes, NOTES_COPY)):
+        if folder:
+            shutil.copytree(folder, args.out / copy, dirs_exist_ok=True)
     files = sum(len(m.files) for m in graph.modules.values())
     print(f"codebreeze: {snapshot.commit.id[:7]}: {len(graph.modules)} modules, {files} files, "
           f"{len(graph.dependencies)} dependencies → {args.out / site.PAGE}")
@@ -103,14 +110,42 @@ def draw(snapshot: Snapshot, implied: dict[str, str] | None) -> Drawn:
     return Drawn(graph, config, tuple(problems))
 
 
-def pr_map(repo: Path, remote: str, pr: PullRequest, implied: dict[str, str] | None) -> site.PullRequestMap:
-    """A PR's change set and its head's map, comparing its head with where it left the main branch. Each side is
-    drawn with its own layers."""
+@dataclass(frozen=True)
+class DrawnPr:
+    """A PR's map, and what its review notes describe that the PR doesn't change."""
+
+    map: site.PullRequestMap
+    problems: tuple[str, ...]
+
+
+def pr_map(repo: Path, remote: str, pr: PullRequest, implied: dict[str, str] | None,
+           notes_dir: Path | None) -> DrawnPr:
+    """A PR's change set, its head's map and its review notes, comparing its head with where it left the main
+    branch. Each side is drawn with its own layers."""
     base_id = merge_base(repo, remote, pr)
     with Snapshot.open(repo, base_id) as base, Snapshot.open(repo, pr.head) as head:
         base_drawn, head_drawn = draw(base, implied), draw(head, implied)
-        return site.PullRequestMap(pr, change_set(repo, base.commit, head.commit, base_drawn.graph, head_drawn.graph),
-                                   head_drawn.config)
+        changes = change_set(repo, base.commit, head.commit, base_drawn.graph, head_drawn.graph)
+    notes_path = notes_dir / notes_file(pr.number) if notes_dir else None
+    notes = read_notes(notes_path.read_text(encoding="utf-8")) if notes_path and notes_path.is_file() else None
+    problems = tuple(checked(notes, changes)) if notes else ()
+    stale = _changed_since(repo, remote, notes, pr) if notes else frozenset()
+    return DrawnPr(site.PullRequestMap(pr, changes, head_drawn.config, notes, stale), problems)
+
+
+def _changed_since(repo: Path, remote: str, notes: ReviewNotes, pr: PullRequest) -> frozenset[str]:
+    """The files that changed between the head the notes were written for and the PR's head: their notes may be out of
+    date. Notes without a head, or for a head that can't be found, count as out of date for every file."""
+    every = frozenset(notes.files)
+    if notes.head is None:
+        return every
+    if _git(repo, "cat-file", "-e", f"{notes.head}^{{commit}}") is None:
+        try:
+            _fetch(repo, remote, f"--depth={HISTORY_STEPS[0]}", notes.head)
+        except SnapshotError:
+            return every
+    changed = _git(repo, "diff", "--name-only", notes.head, pr.head)
+    return every if changed is None else frozenset(changed.split())
 
 
 def _folder_files(folder: Path) -> dict[str, str]:

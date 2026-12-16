@@ -24,6 +24,13 @@ class FileStatus(enum.Enum):
     RENAMED = "renamed"
 
 
+class ChangeKind(enum.Enum):
+    """Whether a change touches code, or only comments (doc comments included) and blank lines."""
+
+    CODE = "code"
+    COMMENTS = "comments only"
+
+
 class Mark(enum.Enum):
     """What happened to a public name, or a dependency."""
 
@@ -34,17 +41,20 @@ class Mark(enum.Enum):
 
 @dataclass(frozen=True)
 class NameChange:
-    """A public name the PR adds, changes or removes: as it is at the head, or at the base when removed."""
+    """A public name the PR adds, changes or removes: as it is at the head (at the base when removed), and whether its
+    code changed or only its comments."""
 
     decl: Decl
     mark: Mark
+    kind: ChangeKind
 
 
 @dataclass(frozen=True)
 class FileChange:
     """A source file the PR touches: its path (at the head; at the base when removed), its old path when renamed, the
-    lines added and removed, its module, its facts (at the head; at the base when removed), its changed names, and
-    how many of its changed lines lie outside every public name (private code, imports, comments)."""
+    lines added and removed, its module, its facts (at the head; at the base when removed), its changed names, how
+    many of its changed lines lie outside every public name (private code, imports, comments), and whether its code
+    changed or only its comments (None when only its path changed)."""
 
     path: str
     old_path: str | None
@@ -55,6 +65,7 @@ class FileChange:
     facts: FileFacts
     names: tuple[NameChange, ...]
     lines_outside_names: int
+    kind: ChangeKind | None
 
 
 @dataclass(frozen=True)
@@ -98,7 +109,16 @@ class ChangeSet:
 _STATUS = {"A": FileStatus.ADDED, "C": FileStatus.ADDED, "M": FileStatus.CHANGED, "T": FileStatus.CHANGED,
            "D": FileStatus.REMOVED, "R": FileStatus.RENAMED}
 _TWO_PATHS = frozenset({"R", "C"})
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
+
+
+@dataclass(frozen=True)
+class _Hunks:
+    """A file's changed lines: at the head, at the base, and the head lines on both sides of a pure deletion."""
+
+    head: frozenset[int]
+    base: frozenset[int]
+    near: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -128,15 +148,21 @@ def change_set(repo: Path, base: Commit, head: Commit, base_graph: Graph, head_g
             continue
         module, source = at_head or at_base
         if at_head is not None and at_base is not None:
-            changed = _changed_lines(repo, base.id, head.id, t)
-            names = _compared(at_base[1].facts.decls, at_head[1].facts.decls, changed)
-            covered = set().union(*(_lines(d) for d in at_head[1].facts.decls))
-            outside = len(changed - covered)
+            after, before = at_head[1].facts, at_base[1].facts
+            hunks = _changed_lines(repo, base.id, head.id, t)
+            names = _compared(before, after, hunks)
+            covered = set().union(*(_lines(d) for d in after.decls))
+            outside = len((hunks.head | hunks.near) - covered)
+            code = (hunks.head - after.quiet_lines) or (hunks.base - before.quiet_lines)
+            kind = ChangeKind.CODE if code else ChangeKind.COMMENTS if hunks.head or hunks.base else None
         else:
             mark = Mark.NEW if at_head is not None else Mark.REMOVED
-            names = tuple(NameChange(d, mark) for d in source.facts.decls)
+            names = tuple(NameChange(d, mark, ChangeKind.CODE) for d in source.facts.decls)
             outside = 0
-        files.append(FileChange(t.path, t.old_path, t.status, added, removed, module, source.facts, names, outside))
+            whole = set(range(1, source.facts.lines + 1))
+            kind = ChangeKind.CODE if whole - source.facts.quiet_lines else ChangeKind.COMMENTS
+        files.append(FileChange(t.path, t.old_path, t.status, added, removed, module, source.facts, names, outside,
+                                kind))
 
     def deps(graph: Graph) -> dict[tuple[str, str], int]:
         return {(d.source, d.target): d.imports for d in graph.dependencies}
@@ -153,18 +179,26 @@ def change_set(repo: Path, base: Commit, head: Commit, base_graph: Graph, head_g
     )
 
 
-def _compared(before_decls: tuple[Decl, ...], after_decls: tuple[Decl, ...], changed: set[int]) -> tuple[NameChange, ...]:
+def _compared(before_facts: FileFacts, after_facts: FileFacts, hunks: _Hunks) -> tuple[NameChange, ...]:
     """The names a file's change adds, changes or removes. A name is changed when its signature or doc summary differs,
-    or a changed line falls in its own lines (its declaration without the lines of its members)."""
-    before, after = _keyed(before_decls), _keyed(after_decls)
+    or a changed line falls in its own lines (its declaration without the lines of its members), on either side. Its
+    code changed when its signature differs or a changed line of its own isn't a quiet line (design/12); otherwise
+    only its comments changed."""
+    before, after = _keyed(before_facts.decls), _keyed(after_facts.decls)
     out = []
     for key, decl in after.items():
         old = before.get(key)
         if old is None:
-            out.append(NameChange(decl, Mark.NEW))
-        elif old.signature != decl.signature or old.doc != decl.doc or changed & _own_lines(decl, after_decls):
-            out.append(NameChange(decl, Mark.CHANGED))
-    out += [NameChange(d, Mark.REMOVED) for key, d in before.items() if key not in after]
+            out.append(NameChange(decl, Mark.NEW, ChangeKind.CODE))
+            continue
+        own_after, own_before = _own_lines(decl, after_facts.decls), _own_lines(old, before_facts.decls)
+        touched = (hunks.head | hunks.near) & own_after or hunks.base & own_before
+        if old.signature == decl.signature and old.doc == decl.doc and not touched:
+            continue
+        code = (old.signature != decl.signature or (hunks.head & own_after) - after_facts.quiet_lines
+                or (hunks.base & own_before) - before_facts.quiet_lines)
+        out.append(NameChange(decl, Mark.CHANGED, ChangeKind.CODE if code else ChangeKind.COMMENTS))
+    out += [NameChange(d, Mark.REMOVED, ChangeKind.CODE) for key, d in before.items() if key not in after]
     return tuple(out)
 
 
@@ -192,15 +226,22 @@ def _own_lines(decl: Decl, decls: tuple[Decl, ...]) -> set[int]:
     return lines
 
 
-def _changed_lines(repo: Path, base: str, head: str, t: _Touched) -> set[int]:
-    """The head's line numbers that changed. A pure deletion marks the lines on both sides of where it was."""
+def _changed_lines(repo: Path, base: str, head: str, t: _Touched) -> _Hunks:
+    """A file's changed lines on each side, and the head lines on both sides of where a pure deletion was."""
     paths = [t.old_path, t.path] if t.old_path else [t.path]
     out = _git(repo, "diff", "-U0", "--no-color", "-M", base, head, "--", *paths)
-    lines: set[int] = set()
+    head_lines: set[int] = set()
+    base_lines: set[int] = set()
+    near: set[int] = set()
     for m in _HUNK.finditer(out):
-        start, count = int(m.group(1)), int(m.group(2) or 1)
-        lines.update(range(start, start + count) if count else (start, start + 1))
-    return lines
+        old_start, old_count = int(m.group(1)), int(m.group(2) or 1)
+        start, count = int(m.group(3)), int(m.group(4) or 1)
+        base_lines.update(range(old_start, old_start + old_count))
+        if count:
+            head_lines.update(range(start, start + count))
+        else:
+            near.update((start, start + 1))
+    return _Hunks(frozenset(head_lines), frozenset(base_lines), frozenset(near))
 
 
 def _touched(repo: Path, base: str, head: str) -> list[_Touched]:

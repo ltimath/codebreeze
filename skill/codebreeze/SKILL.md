@@ -50,19 +50,38 @@ Without it, the map shows folders and code comments only. With it, each track ge
      - `sources.txt`, one line per doc read: `<path> <blob id>`.
    - Fields are the `Key: value` lines right under a heading, ended by a blank line. Leave out any field the docs don't support. A Mermaid diagram in an `*architecture*.md` is drawn automatically.
 
-## 3. Run
+## 3. Review notes for a PR (when the agent reviewed or wrote it, or is asked to)
+
+Notes say why the PR changes each file and, where useful, each public name. The page shows them under each file and name, and the overall note on the PR's summary. Write them from the diff and the PR's description; keep each to a sentence or two.
+
+- **Reuse the last ones.** If the repository's page has `notes/pr-<N>.md`, start from it. Its `Head:` line is the head it was written for; rewrite only the notes of files that changed since then (`git diff --name-only <that head> <PR head>`). The page marks notes on such files as possibly out of date.
+- **Otherwise, write** `<notes folder>/pr-<N>.md`:
+  ```
+  Head: <the PR's head commit>
+
+  Why the PR exists and what it changes, in a few sentences.
+
+  ## File: <path of a changed source file>
+  Why this file changed.
+
+  ### <public name, or Owner.name for a member>
+  Why this name changed, only where the file's note doesn't say it.
+  ```
+- Say when a file's change is to comments only; the page marks those too.
+
+## 4. Run
 
 ```
-codebreeze --repo <repo> --out <out> --implied <layer folder> [--pr N ...]
+codebreeze --repo <repo> --out <out> --implied <layer folder> [--notes <notes folder>] [--pr N ...]
 ```
 
 - With no `--ref`, it draws the remote's default branch. It fetches whatever the clone lacks, so a shallow clone is enough.
-- **Warnings** name what the layer states that the map lacks (a module id, a column). Fix the layer and run again.
+- **Warnings** name what the layer or the notes state that the map lacks (a module id, a column, a file the PR doesn't touch). Fix them and run again.
 
-## 4. Publish
+## 5. Publish
 
-Publish every file in `<out>` (`index.html`, `data.json`, `pr-*.json`, `implied/*`) as one page.
+Publish every file in `<out>` (`index.html`, `data.json`, `pr-*.json`, `implied/*`, `notes/*`) as one page.
 - **If the repository already has a page,** republish to it.
 - **Otherwise,** create one titled `<owner>/<repo> code map`.
 
-Give the user the link: `#p<N>` opens a PR's summary, and `#t-<track>` a track. The page reads its data with `fetch`, so it needs a web server; locally, `python -m http.server -d <out>`.
+Give the user the link: `#p<N>` opens a PR's summary, and `#t-<track>` a track. In a PR, `n` / `p` step through its files and `j` / `k` through the changes in each. The page reads its data with `fetch`, so it needs a web server; locally, `python -m http.server -d <out>`.

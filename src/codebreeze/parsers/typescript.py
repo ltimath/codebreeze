@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
-from .facts import Decl, DeclKind, FileFacts, doc_before, file_header, leading_comment, signature, text_of
+from .facts import Decl, DeclKind, FileFacts, doc_before, file_header, leading_comment, quiet_lines, signature, text_of
 from .project import Project
 
 _TS = Language(tree_sitter_typescript.language_typescript())
@@ -45,7 +45,8 @@ def parse(path: str, text: str) -> FileFacts:
     """The facts of one TypeScript file: its exported names (members of classes are left out) and its imports,
     re-exports included. Declaration files (`.d.ts`) are parsed like any other."""
     language = _TSX if path.endswith(".tsx") else _TS
-    root = Parser(language).parse(text.encode("utf-8")).root_node
+    encoded = text.encode("utf-8")
+    root = Parser(language).parse(encoded).root_node
     imports: list[str] = []
     decls: list[Decl] = []
     for node in root.children:
@@ -61,7 +62,7 @@ def parse(path: str, text: str) -> FileFacts:
     stem = posixpath.basename(path).split(".")[0]
     ordered = tuple(decls)
     return FileFacts(file_header(leading_comment(root), ordered, stem), ordered, tuple(imports), None, root.has_error,
-                     len(text.splitlines()))
+                     len(text.splitlines()), quiet_lines(root, encoded))
 
 
 def _decls(node: Node, doc: str) -> list[Decl]:

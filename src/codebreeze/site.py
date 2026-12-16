@@ -10,9 +10,10 @@ from importlib import resources
 from pathlib import Path
 
 from .builder import Graph
-from .changes import ChangeSet, FileStatus, Mark
+from .changes import ChangeSet, FileStatus, Mark, NameChange
 from .config import MapConfig, ModuleInfo, Text, Track
 from .host import Links, PullRequest
+from .notes import ReviewNotes
 from .parsers import Decl, FileFacts
 from .snapshot import Commit
 
@@ -29,11 +30,14 @@ def pr_data_file(number: int) -> str:
 
 @dataclass(frozen=True)
 class PullRequestMap:
-    """What a PR's overlay is drawn from: the PR, its change set, and the default layer of its head."""
+    """What a PR's overlay is drawn from: the PR, its change set, its head's configuration, its review notes (None when
+    there are none), and the files whose notes may be out of date."""
 
     pr: PullRequest
     changes: ChangeSet
     config: MapConfig
+    notes: ReviewNotes | None
+    stale_notes: frozenset[str]
 
 
 def write(out: Path, commit: Commit, graph: Graph, config: MapConfig, links: Links | None, name: str,
@@ -82,13 +86,14 @@ def pr_data(p: PullRequestMap, graph: Graph, config: MapConfig, module_keys: dic
     cs, pr = p.changes, p.pr
     files = []
     for f in cs.files:
-        marks = {n.decl: n.mark for n in f.names if n.mark is not Mark.REMOVED}
-        removed = [n.decl for n in f.names if n.mark is Mark.REMOVED]
+        changed = {n.decl: n for n in f.names if n.mark is not Mark.REMOVED}
+        removed = [n for n in f.names if n.mark is Mark.REMOVED]
         kept = () if f.status is FileStatus.REMOVED else f.facts.decls
         entry = _file(f.path, f.facts)
-        entry["decls"] = [_decl(d, marks.get(d)) for d in kept] + [_decl(d, Mark.REMOVED) for d in removed]
+        entry["decls"] = [_decl(d, changed.get(d)) for d in kept] + [_decl(n.decl, n) for n in removed]
         entry.update({"old_path": f.old_path, "status": f.status.value, "added": f.added, "removed": f.removed,
-                      "module": f.module, "lines_outside_names": f.lines_outside_names})
+                      "module": f.module, "lines_outside_names": f.lines_outside_names,
+                      "change": f.kind.value if f.kind else None})
         files.append(entry)
     new_modules = [m for m in p.config.modules if m not in graph.modules]
     known_tracks = {t.id for t in config.tracks}
@@ -109,6 +114,11 @@ def pr_data(p: PullRequestMap, graph: Graph, config: MapConfig, module_keys: dic
         "modules_removed": list(cs.modules_removed),
         "new_modules": [_module(m, p.config.modules[m], module_keys) for m in new_modules],
         "new_tracks": [_track(t, track_keys) for t in p.config.tracks if t.id not in known_tracks],
+        "notes": None if p.notes is None else {
+            "head": p.notes.head, "summary": p.notes.summary,
+            "files": {path: {"text": n.text, "names": dict(n.names), "stale": path in p.stale_notes}
+                      for path, n in p.notes.files.items()},
+        },
     }
 
 
@@ -131,11 +141,12 @@ def _file(path: str, facts: FileFacts) -> dict:
             "decls": [_decl(d) for d in facts.decls]}
 
 
-def _decl(d: Decl, mark: Mark | None = None) -> dict:
+def _decl(d: Decl, change: NameChange | None = None) -> dict:
     out = {"name": d.name, "kind": d.kind.value, "type": d.kind.is_type, "line": d.line, "owner": d.owner,
            "signature": d.signature, "doc": d.doc}
-    if mark is not None:
-        out["mark"] = mark.value
+    if change is not None:
+        out["mark"] = change.mark.value
+        out["change"] = change.kind.value
     return out
 
 
