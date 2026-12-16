@@ -150,6 +150,12 @@ ol.files{padding-left:1.6em;margin:8px 0}ol.files li{padding:6px 0;border-bottom
 .node circle.ord{fill:var(--chg)}.node.cur circle.ord{fill:#fff}
 .node text.ordn{fill:#fff;font-size:11.5px;font-weight:700}.node.cur text.ordn{fill:var(--chg)}
 .pick.order select{border-color:var(--chg);font-size:14px;min-height:40px;max-width:260px}
+button.lk{background:none;border:0;padding:4px 0;margin-top:2px;font:500 13.5px Inter,sans-serif;color:var(--mute);cursor:pointer;text-decoration:underline dotted}
+button.lk:hover{color:var(--ink)}
+.lkn{display:block;font-size:13.5px;margin-top:2px}
+.lkl{margin:4px 0 8px 10px;font-size:14px}.lkl b{font-size:13px}
+ul.links li{padding:4px 0;font-size:14px}
+.breaks{color:var(--chg)}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -248,7 +254,9 @@ function buildView(pr){
       files.push({module: m.id, path: f.path, file: f, names: f.decls.filter(d => d.mark), track: ti, column: m.column, row: m.row});
     }
   });
-  const view = {M, T, tracks, edges, out, inc, files, pr};
+  const byPath = {};
+  for(const m of Object.values(M)) for(const f of m.files) byPath[f.path] = m.id;
+  const view = {M, T, tracks, edges, out, inc, files, pr, byPath};
   orderFiles(view);
   return view;
 }
@@ -302,8 +310,52 @@ async function diffAnchor(path){
   return 'diff-' + [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,'0')).join('');
 }
 
+// ---- links between names (main map): by number, who uses a name and what it uses ----
+let NAMES = {}, FILES = {}, USED_BY = {}, USES = {};
+function indexLinks(){
+  for(const m of D.modules) for(const f of m.files){
+    FILES[f.fid] = {module: m.id, path: f.path};
+    for(const d of f.decls) NAMES[d.id] = {module: m.id, path: f.path, decl: d};
+  }
+  for(const [fid, source, target, line, count] of D.name_links){
+    (USED_BY[target] ||= []).push({fid, source, line, count});
+    if(source >= 0) (USES[source] ||= []).push({target, line, count});
+  }
+}
+const nameLabel = d => (d.owner ? d.owner + '.' : '') + d.name;
+// A place in the code: the name (or "code outside its public names"), its module and file, and links to both.
+function placeRow(module, path, decl, line, count, extra = ''){
+  const target = V.M[module] ? `<a href="${modHash(module)}" class="go-to" data-path="${esc(path)}" data-line="${decl ? decl.line : ''}">${decl ? esc(nameLabel(decl)) : 'code outside its public names'}</a>` : esc(decl ? nameLabel(decl) : path);
+  return `<li>${target} <span class="muted">${V.M[module] ? esc(V.M[module].label) + ' · ' : ''}${a(fileLink(path, line), `${esc(base(path))}:${line}`)}${count > 1 ? ` · ${count} uses` : ''}</span>${extra}</li>`;
+}
+function linkList(d){
+  if(d.users){
+    return `<ul class="plain links">${d.users.map(u => {
+      const module = V.byPath[u.path], f = module && V.M[module].files.find(x => x.path === u.path);
+      const decl = u.name && f ? f.decls.find(x => x.name === u.name && (x.owner || null) === u.owner) : null;
+      return placeRow(module, u.path, decl || (u.name ? {name: u.name, owner: u.owner, line: u.line} : null), u.line, u.count, u.touched ? '' : ' <span class="k chg o">not in this PR</span>');
+    }).join('')}</ul>`;
+  }
+  const by = USED_BY[d.id] || [], uses = USES[d.id] || [];
+  const usedBy = by.map(l => { const src = l.source >= 0 ? NAMES[l.source] : null, file = FILES[l.fid]; return placeRow(file.module, file.path, src ? src.decl : null, l.line, l.count); }).join('');
+  const usesRows = uses.map(l => { const t = NAMES[l.target]; return placeRow(t.module, t.path, t.decl, t.decl.line, 1); }).join('');
+  return `${by.length ? `<b>Used by</b><ul class="plain links">${usedBy}</ul>` : ''}${uses.length ? `<b>Uses</b><ul class="plain links">${usesRows}</ul>` : ''}`;
+}
+function linkButton(d){
+  if(d.users){
+    if(!d.users.length) return d.mark === 'new' ? '' : '<span class="lkn muted">used nowhere else</span>';
+    const outside = d.users.filter(u => !u.touched).length;
+    const warn = d.mark === 'removed' && outside ? ' <b class="breaks">still used in files this PR doesn\'t touch: a likely break</b>' : outside ? ` · <b>${outside} in files this PR doesn't touch</b>` : '';
+    return `<button type="button" class="lk">used by ${d.users.length}${warn}</button><div class="lkl" hidden></div>`;
+  }
+  if(d.id === undefined) return '';
+  const n = (USED_BY[d.id] || []).length, k = (USES[d.id] || []).length;
+  return n || k ? `<button type="button" class="lk">used by ${n} · uses ${k}</button><div class="lkl" hidden></div>` : '';
+}
+
 function init(data){
   D = data;
+  indexLinks();
   V = buildView(null);
   document.title = `${D.repo.name} code map`;
   $('#title').textContent = `${D.repo.name} code map`;
@@ -506,6 +558,18 @@ document.addEventListener('keydown', e => {
   else if(e.key === 'n') stepFile(1); else if(e.key === 'p') stepFile(-1);
 });
 
+// ---- the reach of a PR's change: who uses what it changes ----
+function reachSummary(){
+  const named = V.files.flatMap(f => f.names.filter(d => d.users && d.users.length).map(d => ({f, d})));
+  if(!named.length) return '<h3>Reach</h3><p class="muted">No name this PR changes is used anywhere else.</p>';
+  const outside = named.filter(x => x.d.users.some(u => !u.touched));
+  const breaks = outside.filter(x => x.d.mark === 'removed');
+  const row = x => `<li><a href="${modHash(x.f.module)}" class="go-to" data-path="${esc(x.f.path)}" data-line="${x.d.line}">${esc(nameLabel(x.d))}</a> <span class="muted">${esc(base(x.f.path))} · ${esc(x.d.mark)} · used by ${x.d.users.length}, ${x.d.users.filter(u => !u.touched).length} in files this PR doesn't touch</span></li>`;
+  return `<h3>Reach</h3><p>${named.length} name${named.length > 1 ? 's' : ''} this PR changes ${named.length > 1 ? 'are' : 'is'} used elsewhere; ${outside.length} of them in files the PR doesn't touch, which may need a look.</p>
+    ${breaks.length ? `<div class="note"><b class="breaks">Likely breaks:</b> removed but still used in files this PR doesn't touch.<ul class="plain">${breaks.map(row).join('')}</ul></div>` : ''}
+    ${outside.length ? `<ul class="plain">${outside.filter(x => x.d.mark !== 'removed').map(row).join('')}</ul>` : ''}`;
+}
+
 // ---- the PR's summary ----
 function renderSummary(){
   const pr = V.pr, M = V.M;
@@ -529,6 +593,7 @@ function renderSummary(){
     </div>
     ${pr.notes?.summary ? `<div class="note"><b>Review notes</b>${paras(pr.notes.summary)}</div>` : `<p class="muted">No review notes for this PR. An agent that reviewed or wrote it can add them (the codebreeze skill, "review notes").</p>`}
     ${V.files.length ? `<p><button type="button" class="go" id="startsteps">Start with the first file ▶</button></p>` : ''}
+    ${reachSummary()}
     <h3>Files, in review order <span class="muted" style="font-weight:500;font-size:15px">(${esc(ORDERS[order === 'notes' && !pr.notes ? 'top' : order].toLowerCase())}; change it in the bar above)</span></h3>
     ${V.files.length ? `<ol class="files">${V.files.map((f,i) => `<li><a href="${modHash(f.module)}" data-file="${i}"><code>${esc(f.path.split('/').slice(-2).join('/'))}</code></a> <span class="muted">${esc(M[f.module].label)} · ${esc(STATUS_WORDS[f.file.status])}, ${delta(f.file.added, f.file.removed)}</span>${changeBadge(f.file.change)}${f.names.length ? ` <span class="muted">· ${f.names.length} name${f.names.length > 1 ? 's' : ''}</span>` : ''}${f.file.note?.text ? `<div class="fnote">${esc(firstSentence(f.file.note.text))}</div>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No source files changed.</p>'}
     <h3>Modules touched</h3>
@@ -541,6 +606,7 @@ function renderSummary(){
     ${docs.length ? `<h3>Docs</h3>${otherList(docs)}` : ''}
     ${rest.length ? `<h3>Other files</h3>${otherList(rest)}` : ''}`;
   $('#startsteps')?.addEventListener('click', () => go(0, -1));
+  for(const l of $('#prsum').querySelectorAll('a.go-to')) l.addEventListener('click', e => { e.preventDefault(); pendingHL = {path: l.dataset.path, line: +l.dataset.line}; location.hash = l.getAttribute('href'); });
   for(const l of $('#prsum').querySelectorAll('a[data-file]')) l.addEventListener('click', e => { e.preventDefault(); go(+l.dataset.file, -1); });
 }
 
@@ -618,7 +684,7 @@ function chips(map){
 function declRow(f, d){
   const commit = d.mark === 'removed' ? V.pr.base.id : f.commit;
   const path = d.mark === 'removed' && f.old_path ? f.old_path : f.path;
-  return `<li class="${d.owner ? 'mem' : ''}${d.mark ? ' ch-' + d.mark : ''}" data-line="${d.line}" data-ch="${d.mark || ''}" data-s="${esc((d.name + ' ' + (d.owner || '') + ' ' + d.doc).toLowerCase())}" data-t="${d.type ? 1 : 0}">${markBadge(d.mark)}${d.mark && d.change === 'comments only' ? '<span class="k quiet">comments only</span>' : ''}<span class="k${d.type ? ' t' : ''}">${esc(KIND_SHORT[d.kind] || d.kind)}</span>${a(fileLink(path, d.line, commit), `${d.owner ? `<span class="muted">${esc(d.owner)}.</span>` : ''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc ? `<span class="d">${esc(d.doc)}</span>` : ''}${d.note ? `<div class="note small">${paras(d.note)}</div>` : ''}</li>`;
+  return `<li class="${d.owner ? 'mem' : ''}${d.mark ? ' ch-' + d.mark : ''}" data-line="${d.line}" data-ch="${d.mark || ''}" data-s="${esc((d.name + ' ' + (d.owner || '') + ' ' + d.doc).toLowerCase())}" data-t="${d.type ? 1 : 0}">${markBadge(d.mark)}${d.mark && d.change === 'comments only' ? '<span class="k quiet">comments only</span>' : ''}<span class="k${d.type ? ' t' : ''}">${esc(KIND_SHORT[d.kind] || d.kind)}</span>${a(fileLink(path, d.line, commit), `${d.owner ? `<span class="muted">${esc(d.owner)}.</span>` : ''}${esc(d.name)}`, 'nm')} <span class="muted" style="font-size:13px">:${d.line}</span>${d.doc ? `<span class="d">${esc(d.doc)}</span>` : ''}${d.note ? `<div class="note small">${paras(d.note)}</div>` : ''}${linkButton(d)}</li>`;
 }
 
 function renderDetail(){
@@ -650,6 +716,19 @@ function renderDetail(){
       <div id="files">${m.files.map((f,i) => `<details class="file${f.status ? ' fchg' : ''}" data-i="${i}"${f.status && onlyChanges ? ' open' : ''}><summary>${a(fileLink(f.path, null, f.commit), esc(base(f.path)), 'fn')}<span class="muted" style="font-size:13px">${f.lines} lines · ${f.decls.length}</span>${f.status ? `<span class="h"><span class="k chg${f.status === 'changed' ? ' o' : ''}">${esc(STATUS_WORDS[f.status])}</span>${changeBadge(f.change)} ${f.old_path ? `from <code>${esc(f.old_path)}</code> ` : ''}${delta(f.added, f.removed)}${f.lines_outside_names ? ` · ${outsideNames(f.lines_outside_names)}` : ''} · <a class="diff" data-p="${esc(f.path)}" href="${esc(V.pr.pr.url)}/files">see the diff</a></span>` : ''}${f.errors ? '<span class="h"><span class="k err">parsed with errors</span>its list of names may be incomplete</span>' : ''}${f.header ? `<span class="h">${esc(f.header)}</span>` : ''}</summary>${f.note?.text ? noteBox(f.note.text, f.note.stale) : ''}<ul class="decls">${f.decls.map(d => declRow(f, d)).join('')}</ul></details>`).join('')}</div>
     </div></div>`;
   for(const fa of el.querySelectorAll('summary a')) fa.addEventListener('click', e => e.stopPropagation());
+  el.addEventListener('click', e => {
+    const button = e.target.closest('button.lk');
+    if(button){
+      const li = button.closest('li'), list = button.nextElementSibling;
+      // The rows are the file's names in order, so a row's place is its name's.
+      const f = m.files[li.closest('details').dataset.i];
+      if(!list.innerHTML) list.innerHTML = linkList(f.decls[[...li.parentElement.children].indexOf(li)]);
+      list.hidden = !list.hidden;
+      return;
+    }
+    const go = e.target.closest('a.go-to');
+    if(go){ e.preventDefault(); pendingHL = {path: go.dataset.path, line: go.dataset.line ? +go.dataset.line : null}; if(location.hash === go.getAttribute('href')) route(); else location.hash = go.getAttribute('href'); }
+  });
   for(const d of el.querySelectorAll('a.diff')) diffAnchor(d.dataset.p).then(x => { d.href = `${V.pr.pr.url}/files#${x}`; }).catch(() => {});
   const filt = $('#filt'), to = $('#typesonly'), co = $('#chgonly');
   const apply = () => {
