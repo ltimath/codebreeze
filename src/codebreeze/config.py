@@ -67,12 +67,27 @@ class ModuleInfo:
 
 
 @dataclass(frozen=True)
+class Forbid:
+    """A project's rule: modules matching `source` must never import modules matching `target` (module-id patterns:
+    `*` within a folder, `**` across folders), and why."""
+
+    source: str
+    target: str
+    why: str
+
+    def forbids(self, importer: str, imported: str) -> bool:
+        return bool(_glob(self.source).match(importer)) and bool(_glob(self.target).match(imported))
+
+
+@dataclass(frozen=True)
 class MapConfig:
-    """The tracks in drawing order, every module's information, and the system diagram (Mermaid; empty when none)."""
+    """The tracks in drawing order, every module's information, the system diagram (Mermaid; empty when none), and the
+    project's forbidden dependencies."""
 
     tracks: tuple[Track, ...]
     modules: Mapping[str, ModuleInfo]
     diagram: Text = NO_TEXT
+    forbidden: tuple[Forbid, ...] = ()
 
 
 # ---- a layer's files (design/10) ----
@@ -122,8 +137,11 @@ class Section:
 
 
 def _glob(pattern: str) -> re.Pattern:
-    """A path pattern as a regular expression: `**` matches across folders, `*` and `?` within one folder."""
-    out = ""
+    """A path pattern as a regular expression: `**` matches across folders, `*` and `?` within one folder. A pattern
+    ending in `/**` matches the folder itself too (`m/core/**` matches the module `m/core`)."""
+    out, tail = "", ""
+    if pattern.endswith("/**"):
+        pattern, tail = pattern[:-3], "(?:/.*)?"
     for part in re.split(r"(\*\*/?|\*|\?)", pattern):
         if part.startswith("**"):
             out += "(?:.*/)?" if part.endswith("/") else ".*"
@@ -133,7 +151,7 @@ def _glob(pattern: str) -> re.Pattern:
             out += "[^/]"
         else:
             out += re.escape(part)
-    return re.compile(out + r"\Z")
+    return re.compile(out + tail + r"\Z")
 
 
 @dataclass(frozen=True)
@@ -151,20 +169,22 @@ class ModuleRule:
 @dataclass(frozen=True)
 class Layer:
     """One layer read from its files: which layer it is, its module rules in order, its sections, the Mermaid
-    diagram it names, and what in its files couldn't be understood."""
+    diagram it names, its forbidden dependencies, and what in its files couldn't be understood."""
 
     source: Source
     rules: tuple[ModuleRule, ...]
     sections: tuple[Section, ...]
     diagram: Text
+    forbidden: tuple[Forbid, ...] = ()
     problems: tuple[str, ...] = field(default=())
 
 
 def read_layer(files: Mapping[str, str], source: Source, project_text: Callable[[str], str | None]) -> Layer:
-    """A layer from its files, by path: `config.toml` (module rules, and the project file holding the diagram, read
-    through `project_text`) and every Markdown file."""
+    """A layer from its files, by path: `config.toml` (module rules, forbidden dependencies, and the project file
+    holding the diagram, read through `project_text`) and every Markdown file."""
     problems: list[str] = []
     rules: list[ModuleRule] = []
+    forbidden: list[Forbid] = []
     diagram = NO_TEXT
     settings_path = next((p for p in files if p.endswith(SETTINGS)), None)
     if settings_path is not None:
@@ -173,6 +193,11 @@ def read_layer(files: Mapping[str, str], source: Source, project_text: Callable[
         except tomllib.TOMLDecodeError as e:
             settings = {}
             problems.append(f"{settings_path}: {e}")
+        for entry in settings.get("forbid", []):
+            if isinstance(entry, dict) and all(isinstance(entry.get(k), str) for k in ("from", "to")):
+                forbidden.append(Forbid(entry["from"], entry["to"], str(entry.get("why", ""))))
+            else:
+                problems.append(f"{settings_path}: a [[forbid]] needs a from and a to")
         for entry in settings.get("module", []):
             if isinstance(entry, dict) and isinstance(entry.get("id"), str) and isinstance(entry.get("files"), list):
                 rules.append(ModuleRule(entry["id"], tuple(str(p) for p in entry["files"])))
@@ -189,7 +214,7 @@ def read_layer(files: Mapping[str, str], source: Source, project_text: Callable[
             found, trouble = _sections(path, files[path])
             sections += found
             problems += trouble
-    return Layer(source, tuple(rules), tuple(sections), diagram, tuple(problems))
+    return Layer(source, tuple(rules), tuple(sections), diagram, tuple(forbidden), tuple(problems))
 
 
 def mermaid_in(text: str, source: Source, origin: str) -> Text:
@@ -319,8 +344,8 @@ def apply(config: MapConfig, layer: Layer, paths: frozenset[str]) -> Applied:
         for row, module in enumerate(members):
             modules[module] = replace(modules[module], row=row)
     diagram = layer.diagram if layer.diagram.value else config.diagram
-    return Applied(MapConfig(tuple(tracks[t] for t in ordered), dict(sorted(modules.items())), diagram),
-                   tuple(problems))
+    return Applied(MapConfig(tuple(tracks[t] for t in ordered), dict(sorted(modules.items())), diagram,
+                             config.forbidden + layer.forbidden), tuple(problems))
 
 
 def _column(value: str, track: Track | None) -> int | None:

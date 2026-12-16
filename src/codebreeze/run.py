@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from . import site
 from .builder import Graph, build
 from .changes import Mark, change_set
+from .checks import compared, smells
 from .config import LAYER_FOLDER, SETTINGS, Layer, MapConfig, Source, apply, module_rule, read_layer
 from .defaults import default_config, mirror_of, module_of
 from .host import HostError, PullRequest, links_for, pull_request
@@ -69,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     for problem in [*drawn.problems, *(p for d in drawn_prs for p in d.problems)]:
         print(f"codebreeze: warning: {problem}", file=sys.stderr)
     graph, config = drawn.graph, drawn.config
-    site.write(args.out, snapshot.commit, graph, config, drawn.links, links, args.repo.resolve().name, tuple(pr_maps))
+    site.write(args.out, snapshot.commit, graph, config, drawn.links, smells(graph, config), links,
+               args.repo.resolve().name, tuple(pr_maps))
     # Kept with the page, so the next run can reuse them: the implied layer while its docs are unchanged, the notes
     # for files that haven't changed since they were written.
     for folder, copy in ((args.implied, IMPLIED_COPY), (args.notes, NOTES_COPY)):
@@ -141,7 +143,9 @@ def pr_map(repo: Path, remote: str, pr: PullRequest, implied: dict[str, str] | N
             ref = NameRef(f.old_path or f.path if removed else f.path, n.decl.owner, n.decl.name)
             reach[ref] = [link for link in (base_drawn if removed else head_drawn).links if link.target == ref]
     return DrawnPr(site.PullRequestMap(pr, changes, head_drawn.config, notes, stale,
-                                       {ref: tuple(ls) for ref, ls in reach.items()}), problems)
+                                       {ref: tuple(ls) for ref, ls in reach.items()},
+                                       compared(smells(base_drawn.graph, base_drawn.config),
+                                                smells(head_drawn.graph, head_drawn.config))), problems)
 
 
 def _changed_since(repo: Path, remote: str, notes: ReviewNotes, pr: PullRequest) -> frozenset[str]:
