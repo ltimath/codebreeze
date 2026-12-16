@@ -9,9 +9,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dataclasses import dataclass
+
 from . import site
-from .builder import build
+from .builder import Graph, build
 from .changes import change_set
+from .config import LAYER_FOLDER, SETTINGS, Layer, MapConfig, Source, apply, module_rule, read_layer
 from .defaults import default_config, mirror_of, module_of
 from .host import HostError, PullRequest, links_for, pull_request
 from .snapshot import Snapshot, SnapshotError, SnapshotFailure
@@ -39,18 +42,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--remote", default="origin", help="the remote to fetch from and link to (default: origin)")
     parser.add_argument("--pr", type=int, action="append", default=[], metavar="N",
                         help="a PR to lay over the map (repeat for more); needs the GitHub command line, gh")
+    parser.add_argument("--implied", type=Path, metavar="DIR",
+                        help="a folder holding the implied layer, drafted from the project's docs (design/10)")
     args = parser.parse_args(argv)
     links = links_for(_git(args.repo, "remote", "get-url", args.remote) or "")
+    implied = _folder_files(args.implied) if args.implied else None
     try:
         snapshot = open_commit(args.repo, args.ref or default_ref(args.repo, args.remote), args.remote)
         prs = [pull_request(links, n) for n in args.pr]
         with snapshot:
-            graph = build(snapshot, module_of, mirror_of)
-            config = default_config(graph, snapshot)
-            pr_maps = [pr_map(args.repo, args.remote, pr) for pr in prs]
+            drawn = draw(snapshot, implied)
+            pr_maps = [pr_map(args.repo, args.remote, pr, implied) for pr in prs]
     except (SnapshotError, HostError) as e:
         print(f"codebreeze: {e}", file=sys.stderr)
         return Exit.FAILED
+    for problem in drawn.problems:
+        print(f"codebreeze: warning: {problem}", file=sys.stderr)
+    graph, config = drawn.graph, drawn.config
     site.write(args.out, snapshot.commit, graph, config, links, args.repo.resolve().name, tuple(pr_maps))
     files = sum(len(m.files) for m in graph.modules.values())
     print(f"codebreeze: {snapshot.commit.id[:7]}: {len(graph.modules)} modules, {files} files, "
@@ -62,13 +70,47 @@ def main(argv: list[str] | None = None) -> int:
     return Exit.OK
 
 
-def pr_map(repo: Path, remote: str, pr: PullRequest) -> site.PullRequestMap:
-    """A PR's change set and the head's default layer, comparing its head with where it left the main branch."""
+@dataclass(frozen=True)
+class Drawn:
+    """One commit's map: its graph, its configuration with every layer laid over the defaults, and what a layer
+    stated that the map had no place for."""
+
+    graph: Graph
+    config: MapConfig
+    problems: tuple[str, ...]
+
+
+def draw(snapshot: Snapshot, implied: dict[str, str] | None) -> Drawn:
+    """A commit's map: its own `codebreeze/` folder is the explicit layer, `implied` (a folder's files) the implied
+    one. Their module rules group the files; then defaults, implied and explicit are laid over each other in turn."""
+    explicit_files = {p: snapshot.text(p) or "" for p in snapshot.paths if p.startswith(LAYER_FOLDER + "/")}
+    layers: list[Layer] = []
+    if implied is not None:
+        layers.append(read_layer(implied, Source.DOCS, snapshot.text))
+    if explicit_files:
+        layers.append(read_layer(explicit_files, Source.STATED, snapshot.text))
+    graph = build(snapshot, module_rule(tuple(layers), module_of), mirror_of)
+    config, problems = default_config(graph, snapshot), []
+    for layer in layers:
+        applied = apply(config, layer, snapshot.paths)
+        config, problems = applied.config, problems + list(applied.problems)
+    return Drawn(graph, config, tuple(problems))
+
+
+def pr_map(repo: Path, remote: str, pr: PullRequest, implied: dict[str, str] | None) -> site.PullRequestMap:
+    """A PR's change set and its head's map, comparing its head with where it left the main branch. Each side is
+    drawn with its own layers."""
     base_id = merge_base(repo, remote, pr)
     with Snapshot.open(repo, base_id) as base, Snapshot.open(repo, pr.head) as head:
-        base_graph, head_graph = build(base, module_of, mirror_of), build(head, module_of, mirror_of)
-        return site.PullRequestMap(pr, change_set(repo, base.commit, head.commit, base_graph, head_graph),
-                                   default_config(head_graph, head))
+        base_drawn, head_drawn = draw(base, implied), draw(head, implied)
+        return site.PullRequestMap(pr, change_set(repo, base.commit, head.commit, base_drawn.graph, head_drawn.graph),
+                                   head_drawn.config)
+
+
+def _folder_files(folder: Path) -> dict[str, str]:
+    """A layer folder's Markdown files and settings, by path within the folder."""
+    return {str(p.relative_to(folder)): p.read_text(encoding="utf-8") for p in sorted(folder.rglob("*"))
+            if p.is_file() and (p.suffix == ".md" or p.name == SETTINGS)}
 
 
 def merge_base(repo: Path, remote: str, pr: PullRequest) -> str:

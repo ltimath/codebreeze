@@ -128,6 +128,10 @@ svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:In
 .tfig{font-size:13px;fill:var(--ink)}
 .tarrow{fill:none;stroke:var(--ink);stroke-width:1.6}
 .tlabel{font-size:12.5px;fill:var(--mute)}
+.sysdiagram{min-width:640px;text-align:center}
+.sysdiagram svg{max-width:100%;height:auto}
+.sysdiagram g.linked{cursor:pointer}
+.sysdiagram g.linked:hover rect,.sysdiagram g.linked:hover polygon{stroke-width:3px}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -151,9 +155,11 @@ svg.overview{display:block;width:100%;min-width:640px;height:auto;font-family:In
 <main>
   <div id="loading" class="band"><div class="wrap">Loading the map…</div></div>
   <section id="v-home" hidden><div class="band"><div class="wrap">
+    <figure id="sysfig" style="margin:0 0 36px" hidden><h2 style="margin-bottom:14px">The system</h2><div class="scroll"><div id="sysdiagram" class="sysdiagram">Drawing the diagram…</div></div>
+      <figcaption class="muted" style="font-size:14.5px;margin-top:8px" id="syscap"></figcaption></figure>
+    <h2 style="margin-bottom:14px">Tracks</h2>
     <figure style="margin:0 0 28px"><div class="scroll"><svg class="overview" id="overview" role="img" aria-label="The tracks and the imports between them"></svg></div>
       <figcaption class="muted" style="font-size:14.5px;margin-top:8px">Each box is a track; open one to see its modules. Arrows are imports from one track's code into another's, with their count. Parts that talk over a network (HTTP, MQTT) don't import each other, so no arrow joins them.</figcaption></figure>
-    <h2>Tracks</h2>
     <div class="cards" id="trackcards" style="margin-top:16px"></div>
     <div id="prlist"></div>
   </div></div></section>
@@ -266,8 +272,40 @@ function init(data){
   route();
 }
 
+// ---- the system diagram (Mermaid), drawn once, the first time the overview shows ----
+const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js';
+let diagramDrawn = false;
+function drawDiagram(){
+  if(diagramDrawn || !D.diagram.text) return;
+  diagramDrawn = true;
+  $('#sysfig').hidden = false;
+  $('#syscap').innerHTML = `${esc(SOURCE_WORDS[D.diagram.source])}${D.diagram.origin ? ': ' + a(fileLink(D.diagram.origin), `<code>${esc(D.diagram.origin)}</code>`) : ''}. A box named like a track or module opens it.`;
+  const script = document.createElement('script');
+  script.src = MERMAID;
+  script.onload = async () => {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark';
+    mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral'});
+    try {
+      const {svg} = await mermaid.render('sysdiagram-svg', D.diagram.text);
+      const box = $('#sysdiagram'); box.innerHTML = svg;
+      // A box whose words are a track's or module's name opens it.
+      const targets = {};
+      for(const t of D.tracks) targets[t.name.toLowerCase()] = '#t-' + t.key;
+      for(const m of D.modules) targets[m.label.toLowerCase()] ??= '#m-' + m.key;
+      for(const node of box.querySelectorAll('g.node, g.cluster')){
+        const words = node.textContent.trim().toLowerCase().replace(/\s+/g, ' ');
+        const key = words in targets ? words : Object.keys(targets).find(k => words.startsWith(k + ' '));
+        if(key){ node.classList.add('linked'); node.addEventListener('click', () => { location.hash = targets[key]; }); }
+      }
+    } catch(err) { $('#sysdiagram').textContent = 'The diagram could not be drawn (' + err.message + ').'; }
+  };
+  script.onerror = () => { $('#sysdiagram').textContent = 'The diagram library could not be loaded.'; };
+  document.head.appendChild(script);
+}
+
 // ---- the overview: tracks and the imports between them ----
 function drawOverview(){
+  drawDiagram();
   const svg = $('#overview'), main = buildView(null);
   const between = {}, outs = {};
   for(const e of main.edges){
@@ -507,6 +545,9 @@ function renderDetail(){
       ${prm ? `<p class="prline">${m.touched ? `<a href="${H('')}">#${prN}</a> changes this module: ${delta(m.add, m.del)} lines, ${esc(counts(m.cnt))}.${m.isNew ? ' It is a new module.' : ''}` : `<a href="${H('')}">#${prN}</a> doesn't change this module.`}</p>` : ''}
       ${m.description.text ? `<p class="lead">${esc(m.description.text)}</p>${fromLine(m.description)}` : '<p class="muted">No description yet.</p>'}
       <dl><dt>Track</dt><dd><a href="${trackHash(m.track)}">${esc(V.T[m.track].name)}</a></dd>
+        ${m.owns.text ? `<dt>Owns</dt><dd>${esc(m.owns.text)}</dd>` : ''}
+        ${m.never.text ? `<dt>Must never</dt><dd>${esc(m.never.text)}</dd>` : ''}
+        ${m.references.length ? `<dt>See</dt><dd>${m.references.map(r => r.path ? a(fileLink(r.path), esc(r.text)) : esc(r.text)).join(', ')}</dd>` : ''}
         <dt>Size</dt><dd>${m.files.length} files, ${m.lines} lines, ${m.ndecl} public names</dd>
         <dt>Tests</dt><dd>${m.tests.length ? `<details><summary>${m.tests.length} test file${m.tests.length > 1 ? 's' : ''}</summary>${m.tests.map(p => `<div>${a(fileLink(p), `<code>${esc(p)}</code>`)}</div>`).join('')}</details>` : 'None found'}</dd></dl>
       <h3>Uses</h3><div class="chips">${chips(V.out[sel])}</div>
