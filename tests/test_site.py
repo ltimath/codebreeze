@@ -23,7 +23,7 @@ def written(repo, tmp_path, files, links=None):
     repo.commit(files)
     with Snapshot.open(repo.path, "main") as snap:
         graph = build(snap, module_of, mirror_of)
-        site.write(tmp_path / "out", snap.commit, graph, default_config(graph, snap), name_links(graph, snap), links,
+        site.write(tmp_path / "out", snap.commit, graph, default_config(graph, snap), name_links(graph, snap), (), links,
                    "repo", ())
     return json.loads((tmp_path / "out" / site.DATA).read_text())
 

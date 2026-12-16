@@ -13,6 +13,7 @@ from collections.abc import Mapping
 
 from .builder import Graph
 from .changes import ChangeSet, FileStatus, Mark, NameChange
+from .checks import Smell, Status
 from .config import MapConfig, ModuleInfo, Text, Track
 from .host import Links, PullRequest
 from .links import Link
@@ -34,8 +35,8 @@ def pr_data_file(number: int) -> str:
 @dataclass(frozen=True)
 class PullRequestMap:
     """What a PR's overlay is drawn from: the PR, its change set, its head's configuration, its review notes (None when
-    there are none), the files whose notes may be out of date, and each changed or removed name's users (at the head;
-    at the base for a removed name)."""
+    there are none), the files whose notes may be out of date, each changed or removed name's users (at the head;
+    at the base for a removed name), and the smells of its base and head with their status."""
 
     pr: PullRequest
     changes: ChangeSet
@@ -43,10 +44,11 @@ class PullRequestMap:
     notes: ReviewNotes | None
     stale_notes: frozenset[str]
     reach: Mapping[NameRef, tuple[Link, ...]]
+    smells: tuple[tuple[Smell, Status], ...]
 
 
 def write(out: Path, commit: Commit, graph: Graph, config: MapConfig, name_links: tuple[Link, ...],
-          links: Links | None, name: str, prs: tuple[PullRequestMap, ...]) -> None:
+          found: tuple[Smell, ...], links: Links | None, name: str, prs: tuple[PullRequestMap, ...]) -> None:
     """Writes the page, the data of one commit (with the links between its names) and one data file per PR into
     `out`, creating it, and replacing an earlier page there."""
     out.mkdir(parents=True, exist_ok=True)
@@ -54,13 +56,13 @@ def write(out: Path, commit: Commit, graph: Graph, config: MapConfig, name_links
         shutil.copyfile(page, out / PAGE)
     module_keys = _keys([*graph.modules, *(m for p in prs for m in p.config.modules)])
     track_keys = _keys([*(t.id for t in config.tracks), *(t.id for p in prs for t in p.config.tracks)])
-    _dump(out / DATA, page_data(commit, graph, config, name_links, links, name, prs, module_keys, track_keys))
+    _dump(out / DATA, page_data(commit, graph, config, name_links, found, links, name, prs, module_keys, track_keys))
     for p in prs:
         _dump(out / pr_data_file(p.pr.number), pr_data(p, graph, config, module_keys, track_keys))
 
 
-def page_data(commit: Commit, graph: Graph, config: MapConfig, name_links: tuple[Link, ...], links: Links | None,
-              name: str, prs: tuple[PullRequestMap, ...], module_keys: dict[str, str],
+def page_data(commit: Commit, graph: Graph, config: MapConfig, name_links: tuple[Link, ...], found: tuple[Smell, ...],
+              links: Links | None, name: str, prs: tuple[PullRequestMap, ...], module_keys: dict[str, str],
               track_keys: dict[str, str]) -> dict:
     """What the page reads first (`DATA_FORMAT`): the repository, the commit, the tracks, the modules with their files
     and names, the dependencies, the links between names, and the PRs that have their own data file. Every file and
@@ -92,6 +94,7 @@ def page_data(commit: Commit, graph: Graph, config: MapConfig, name_links: tuple
         "tracks": [_track(t, track_keys) for t in config.tracks],
         "modules": modules,
         "dependencies": [[d.source, d.target, d.imports] for d in graph.dependencies],
+        "smells": [_smell(s) for s in found],
         "name_links": [
             [file_ids[link.path], name_ids[link.source] if link.source else -1, name_ids[link.target], link.lines[0],
              len(link.lines)]
@@ -149,6 +152,7 @@ def pr_data(p: PullRequestMap, graph: Graph, config: MapConfig, module_keys: dic
             for o in cs.others
         ],
         "dependencies": [[d.source, d.target, d.imports, d.mark.value] for d in cs.dependencies],
+        "smells": [{**_smell(s), "status": status.value} for s, status in p.smells],
         "modules_added": list(cs.modules_added),
         "modules_removed": list(cs.modules_removed),
         "new_modules": [_module(m, p.config.modules[m], module_keys) for m in new_modules],
@@ -159,6 +163,11 @@ def pr_data(p: PullRequestMap, graph: Graph, config: MapConfig, module_keys: dic
                       for path, n in p.notes.files.items()},
         },
     }
+
+
+def _smell(s: Smell) -> dict:
+    return {"kind": s.kind.value, "key": s.key, "modules": list(s.modules), "paths": list(s.paths), "name": s.name,
+            "imports": [list(i) for i in s.imports], "why": s.why}
 
 
 def _commit(commit: Commit) -> dict:

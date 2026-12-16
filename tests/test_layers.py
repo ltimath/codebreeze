@@ -66,6 +66,9 @@ def test_module_rules_use_globs_and_come_before_the_fallback():
     assert of("t/src/vite.config.ts") == "t/wiring"
     assert of("t/src/sub/x.config.ts") == "t/src/sub"
     assert of("t/lib/a/b/C.kt") == "t/deep" and of("t/lib/C.kt") == "t/deep"
+    folder = read_layer({"config.toml": '[[module]]\nid = "all"\nfiles = ["t/lib/**"]\n'}, Source.STATED, no_project)
+    assert folder.rules[0].matches("t/lib") and folder.rules[0].matches("t/lib/x/y.kt")
+    assert not folder.rules[0].matches("t/library/y.kt")
     assert of("t/src/node_modules/app.ts") is None
 
 

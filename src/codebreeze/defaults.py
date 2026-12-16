@@ -124,7 +124,7 @@ def _columns(members: list[str], dependencies: tuple[Dependency, ...]) -> dict[s
     for d in dependencies:
         if d.source in inside and d.target in inside:
             edges[d.source].add(d.target)
-    component = _components(members, edges)
+    component = components(members, edges)
     comp_edges: dict[int, set[int]] = {c: set() for c in set(component.values())}
     for s, targets in edges.items():
         for t in targets:
@@ -144,7 +144,7 @@ def _columns(members: list[str], dependencies: tuple[Dependency, ...]) -> dict[s
     return columns
 
 
-def _components(members: list[str], edges: dict[str, set[str]]) -> dict[str, int]:
+def components(members: list[str], edges: dict[str, set[str]]) -> dict[str, int]:
     """Strongly connected components (Kosaraju): modules that reach each other get the same number."""
     order: list[str] = []
     seen: set[str] = set()

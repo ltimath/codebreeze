@@ -156,6 +156,9 @@ button.lk:hover{color:var(--ink)}
 .lkl{margin:4px 0 8px 10px;font-size:14px}.lkl b{font-size:13px}
 ul.links li{padding:4px 0;font-size:14px}
 .breaks{color:var(--chg)}
+.k.fixed{background:transparent;color:light-dark(#1a7f37,#6fdd8b);border-color:currentColor}
+ul.smells li{font-size:14.5px}
+#smells details{margin:6px 0}#smells summary{cursor:pointer;padding:6px 0}
 [hidden]{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
 </style>
@@ -187,6 +190,7 @@ ul.links li{padding:4px 0;font-size:14px}
     <figure style="margin:0 0 28px"><div class="scroll"><svg class="overview" id="overview" role="img" aria-label="The tracks and the imports between them"></svg></div>
       <figcaption class="muted" style="font-size:14.5px;margin-top:8px">Each box is a track; open one to see its modules. Arrows are imports from one track's code into another's, with their count. Parts that talk over a network (HTTP, MQTT) don't import each other, so no arrow joins them.</figcaption></figure>
     <div class="cards" id="trackcards" style="margin-top:16px"></div>
+    <div id="smells"></div>
     <div id="prlist"></div>
   </div></div></section>
   <section id="v-pr" hidden><div class="band"><div class="wrap" id="prsum"></div></div></section>
@@ -372,6 +376,7 @@ function init(data){
     return `<a class="card" href="#t-${esc(t.key)}"><h3>${esc(t.name)}</h3>${t.intro.text ? `<p style="margin:0 0 8px">${esc(t.intro.text)}</p>` : ''}
       <div class="row"><div><span class="big">${ms.length}</span><small>modules</small></div><div><span class="big">${files}</span><small>files</small></div><div><span class="big">${(lines/1000).toFixed(1)}k</span><small>lines</small></div><div><span class="big">${names}</span><small>public names</small></div></div></a>`;
   }).join('');
+  renderSmells();
   $('#loading').hidden = true;
   route();
 }
@@ -558,7 +563,43 @@ document.addEventListener('keydown', e => {
   else if(e.key === 'n') stepFile(1); else if(e.key === 'p') stepFile(-1);
 });
 
+// ---- code smells ----
+const SMELL_KINDS = ['cycle', 'forbidden dependency', 'same name twice', 'unreadable file', 'no description'];
+const SMELL_TITLES = {'cycle': 'Cycles', 'forbidden dependency': 'Forbidden dependencies', 'same name twice': 'The same name twice', 'unreadable file': 'Unreadable files', 'no description': 'No description'};
+function smellText(sm){
+  const lab = id => V.M[id] ? `<a href="${modHash(id)}">${esc(V.M[id].label)}</a>` : esc(id);
+  switch(sm.kind){
+    case 'cycle':
+      return `${sm.modules.length} modules import each other in a loop: ${sm.modules.map(lab).join(', ')}. It closes through ${sm.imports.map(([x, y, n]) => `${lab(x)} → ${lab(y)} (${n})`).join('; ')}.`;
+    case 'forbidden dependency':
+      return `${lab(sm.modules[0])} imports ${lab(sm.modules[1])} (${sm.imports[0][2]}), which the project forbids${sm.why ? ': ' + esc(sm.why) : ''}.`;
+    case 'same name twice':
+      return `<code>${esc(sm.name)}</code> is declared in ${sm.modules.map(lab).join(' and ')} (${sm.paths.map(p => a(fileLink(p), esc(base(p)))).join(', ')}): two helpers for one job?`;
+    case 'unreadable file':
+      return `${a(fileLink(sm.paths[0]), `<code>${esc(base(sm.paths[0]))}</code>`)} in ${lab(sm.modules[0])} has syntax errors: its list of names may be incomplete.`;
+    case 'no description':
+      return `${lab(sm.modules[0])} has no description.`;
+    default:
+      return esc(sm.kind);
+  }
+}
+const statusBadge = st => st === 'new' ? '<span class="k chg">new</span>' : st === 'fixed' ? '<span class="k fixed">fixed</span>' : '';
+function smellList(list){ return `<ul class="plain smells">${list.map(sm => `<li>${statusBadge(sm.status)}${smellText(sm)}</li>`).join('')}</ul>`; }
+function renderSmells(){
+  const all = D.smells;
+  $('#smells').innerHTML = `<h3>Code smells</h3>` + (all.length ? SMELL_KINDS.filter(k => all.some(sm => sm.kind === k)).map(k => {
+    const list = all.filter(sm => sm.kind === k);
+    return `<details${k === 'cycle' || k === 'forbidden dependency' ? ' open' : ''}><summary><b>${esc(SMELL_TITLES[k])}</b> <span class="muted">${list.length}</span></summary>${smellList(list)}</details>`;
+  }).join('') : '<p class="muted">None found.</p>') + `<p class="muted" style="font-size:14px">Found from the code: cycles of any length with the imports that close them (against the track's layers), a top-level name declared in two modules of one track, files the parser couldn't read, modules nothing describes, and imports a project's own rules forbid. A rule written in two places or a comment restating the spec needs a reviewer.</p>`;
+}
+
 // ---- the reach of a PR's change: who uses what it changes ----
+function prSmells(){
+  const list = V.pr.smells, fresh = list.filter(sm => sm.status === 'new'), fixed = list.filter(sm => sm.status === 'fixed'), old = list.filter(sm => sm.status === 'already there');
+  return `<h3>Code smells</h3>${fresh.length ? `<div class="note"><b class="breaks">This PR adds ${fresh.length}:</b>${smellList(fresh)}</div>` : '<p>This PR adds no code smell.</p>'}
+    ${fixed.length ? `<p><b>It fixes ${fixed.length}:</b></p>${smellList(fixed)}` : ''}
+    ${old.length ? `<details><summary class="muted">${old.length} already there before it</summary>${smellList(old)}</details>` : ''}`;
+}
 function reachSummary(){
   const named = V.files.flatMap(f => f.names.filter(d => d.users && d.users.length).map(d => ({f, d})));
   if(!named.length) return '<h3>Reach</h3><p class="muted">No name this PR changes is used anywhere else.</p>';
@@ -593,6 +634,7 @@ function renderSummary(){
     </div>
     ${pr.notes?.summary ? `<div class="note"><b>Review notes</b>${paras(pr.notes.summary)}</div>` : `<p class="muted">No review notes for this PR. An agent that reviewed or wrote it can add them (the codebreeze skill, "review notes").</p>`}
     ${V.files.length ? `<p><button type="button" class="go" id="startsteps">Start with the first file ▶</button></p>` : ''}
+    ${prSmells()}
     ${reachSummary()}
     <h3>Files, in review order <span class="muted" style="font-weight:500;font-size:15px">(${esc(ORDERS[order === 'notes' && !pr.notes ? 'top' : order].toLowerCase())}; change it in the bar above)</span></h3>
     ${V.files.length ? `<ol class="files">${V.files.map((f,i) => `<li><a href="${modHash(f.module)}" data-file="${i}"><code>${esc(f.path.split('/').slice(-2).join('/'))}</code></a> <span class="muted">${esc(M[f.module].label)} · ${esc(STATUS_WORDS[f.file.status])}, ${delta(f.file.added, f.file.removed)}</span>${changeBadge(f.file.change)}${f.names.length ? ` <span class="muted">· ${f.names.length} name${f.names.length > 1 ? 's' : ''}</span>` : ''}${f.file.note?.text ? `<div class="fnote">${esc(firstSentence(f.file.note.text))}</div>` : ''}</li>`).join('')}</ol>` : '<p class="muted">No source files changed.</p>'}
@@ -707,6 +749,8 @@ function renderDetail(){
         ${m.references.length ? `<dt>See</dt><dd>${m.references.map(r => r.path ? a(fileLink(r.path), esc(r.text)) : esc(r.text)).join(', ')}</dd>` : ''}
         <dt>Size</dt><dd>${m.files.length} files, ${m.lines} lines, ${m.ndecl} public names</dd>
         <dt>Tests</dt><dd>${m.tests.length ? `<details><summary>${m.tests.length} test file${m.tests.length > 1 ? 's' : ''}</summary>${m.tests.map(p => `<div>${a(fileLink(p), `<code>${esc(p)}</code>`)}</div>`).join('')}</details>` : 'None found'}</dd></dl>
+      ${(() => { const mine = (prm ? V.pr.smells.filter(sm => sm.status !== 'fixed') : D.smells).filter(sm => sm.modules.includes(sel));
+        return mine.length ? `<h3>Code smells</h3>${smellList(mine)}` : ''; })()}
       <h3>Uses</h3><div class="chips">${chips(V.out[sel])}</div>
       <h3>Used by</h3><div class="chips">${chips(V.inc[sel])}</div>
     </div><div>

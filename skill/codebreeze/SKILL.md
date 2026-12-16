@@ -24,11 +24,18 @@ Without it, the map shows folders and code comments only. With it, each track ge
    - Run once without a layer (step 3, no `--implied`), and take the module ids from `data.json` (`modules[].id`).
    - Read the project's `CLAUDE.md`, `README.md` and architecture and design docs.
    - Write a folder:
-     - `config.toml`, only if the docs describe modules that aren't one folder each:
+     - `config.toml`, if the docs describe modules that aren't one folder each:
        ```toml
        [[module]]
        id = "server/api/promptpay"
        files = ["server/packages/api/src/promptpay*.ts"]   # * within a folder, ** across folders
+       ```
+       and, if the docs state dependency rules ("core never imports app"), one `[[forbid]]` per rule; the map flags any import that breaks one:
+       ```toml
+       [[forbid]]
+       from = "machine/core/**"
+       to = "machine/app/**"
+       why = "core never imports app"
        ```
      - one Markdown file per track:
        ```
